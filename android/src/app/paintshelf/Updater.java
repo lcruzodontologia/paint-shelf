@@ -11,7 +11,7 @@ import java.security.MessageDigest;
 class Updater {
   private static final String BASE = "https://raw.githubusercontent.com/lcruzodontologia/paint-shelf/main/web/";
   private static final String[] FILES = {"index.html", "paints.json", "spectral.js", "zxing.js", "paint-data-license.txt"};
-  private static final int NATIVE = 3;
+  private static final int NATIVE = 4;
 
   private static int version(InputStream in) throws Exception {
     return new JSONObject(new String(read(in), "UTF-8")).getInt("version");

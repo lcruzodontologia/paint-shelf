@@ -111,7 +111,46 @@ public class MainActivity extends Activity {
     cameraRequest = null;
   }
 
+  /* Google account: the phone's own sign-in hands us a token for this app's private Drive folder. */
+  private static final String SCOPE = "oauth2:https://www.googleapis.com/auth/drive.appdata";
+
+  private String savedAccount() { return getSharedPreferences("google", MODE_PRIVATE).getString("account", ""); }
+
+  private void driveResult(final String status, final String detail) {
+    runOnUiThread(new Runnable() {
+      @Override public void run() {
+        web.evaluateJavascript("window.onDrive&&onDrive(" + org.json.JSONObject.quote(status) + ","
+            + org.json.JSONObject.quote(detail == null ? "" : detail) + ")", null);
+      }
+    });
+  }
+
+  private void fetchToken(boolean interactive) {
+    android.accounts.AccountManagerCallback<Bundle> done = new android.accounts.AccountManagerCallback<Bundle>() {
+      @Override public void run(android.accounts.AccountManagerFuture<Bundle> f) {
+        try {
+          String token = f.getResult().getString(android.accounts.AccountManager.KEY_AUTHTOKEN);
+          if (token != null) driveResult("ok", token); else driveResult("consent", "");
+        } catch (android.accounts.OperationCanceledException e) { driveResult("cancel", ""); }
+        catch (Exception e) { driveResult("error", String.valueOf(e.getMessage())); }
+      }
+    };
+    try {
+      android.accounts.AccountManager am = android.accounts.AccountManager.get(this);
+      android.accounts.Account account = new android.accounts.Account(savedAccount(), "com.google");
+      if (interactive) am.getAuthToken(account, SCOPE, null, this, done, null);
+      else am.getAuthToken(account, SCOPE, null, false, done, null);
+    } catch (Exception e) { driveResult("error", String.valueOf(e.getMessage())); }
+  }
+
   @Override protected void onActivityResult(int code, int result, Intent data) {
+    if (code == 3) {
+      String name = result == RESULT_OK && data != null ? data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME) : null;
+      if (name == null) { driveResult("cancel", ""); return; }
+      getSharedPreferences("google", MODE_PRIVATE).edit().putString("account", name).apply();
+      fetchToken(true);
+      return;
+    }
     if (code != 2 || fileCallback == null) return;
     Uri uri = null;
     if (result == RESULT_OK) uri = photo != null ? photo : (data != null ? data.getData() : null);
@@ -128,6 +167,27 @@ public class MainActivity extends Activity {
   }
 
   private class Bridge {
+    @JavascriptInterface public String driveAccount() { return savedAccount(); }
+
+    @JavascriptInterface public void driveToken(final boolean interactive) {
+      runOnUiThread(new Runnable() {
+        @Override public void run() {
+          if (!savedAccount().isEmpty()) fetchToken(interactive);
+          else if (!interactive) driveResult("cancel", "");
+          else try {
+            startActivityForResult(android.accounts.AccountManager.newChooseAccountIntent(null, null,
+                new String[]{"com.google"}, null, null, null, null), 3);
+          } catch (Exception e) { driveResult("error", String.valueOf(e.getMessage())); }
+        }
+      });
+    }
+
+    @JavascriptInterface public void driveForget(String token) {
+      android.accounts.AccountManager.get(MainActivity.this).invalidateAuthToken("com.google", token);
+    }
+
+    @JavascriptInterface public void driveSignOut() { getSharedPreferences("google", MODE_PRIVATE).edit().clear().apply(); }
+
     /** The "Buscar atualizações" button: download and switch to the new version right away. */
     @JavascriptInterface public void checkUpdate() {
       new Thread(new Runnable() {

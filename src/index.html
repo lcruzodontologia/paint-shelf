@@ -235,12 +235,69 @@ function split(){paints=docs.filter(d=>d.kind!=='set').map(p=>({...p,qty:p.qty||
 function refresh(){split();ready=true;const n=oneEach(paints).length;$('status').textContent=n+(n===1?' tinta':' tintas')+(col?', salvas na sua conta':', salvas só neste aparelho');render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}
 async function write(id,data){
   if(col){const ref=col.doc(id);return data?ref.set(data):ref.delete()}
-  const next=docs.filter(p=>p.id!==id);if(data)next.push({...data,id});
-  localStorage.setItem(KEY,JSON.stringify(next));docs=next;refresh();
+  const next=docs.filter(p=>p.id!==id),now=Date.now();if(data)next.push({...data,id,updated:now});else{const g=goneList();g[id]=now;localStorage.setItem(GONE,JSON.stringify(g))}
+  localStorage.setItem(KEY,JSON.stringify(next));docs=next;refresh();syncSoon();
 }
 const strip=({id,lab,labOf,...rest})=>rest;
 async function save(id,data){try{await write(id,data&&strip(data));return true}catch(e){$('status').textContent="A alteração não foi salva. Verifique a conexão e tente de novo.";return false}}
-function local(){try{docs=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){docs=[]}refresh()}
+function local(){try{docs=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){docs=[]}refresh();sync(false)}
+
+/* Google Drive sync (Android app only): one file in the app's private Drive folder, newest change wins per item */
+const GONE=KEY+'-gone',DRIVE='https://www.googleapis.com/drive/v3/files',UPLOAD='https://www.googleapis.com/upload/drive/v3/files';
+let driveWait=null,syncing=false,syncAgain=false,syncText='',syncTimer=0;
+const goneList=()=>{try{return JSON.parse(localStorage.getItem(GONE))||{}}catch(e){return{}}};
+const canSync=()=>!col&&!!(window.AndroidApp&&window.AndroidApp.driveToken);
+const account=()=>canSync()?window.AndroidApp.driveAccount():'';
+window.onDrive=(status,detail)=>{const done=driveWait;driveWait=null;done&&done({status,detail})};
+const askToken=interactive=>new Promise(done=>{driveWait=done;window.AndroidApp.driveToken(interactive)});
+function say(t){syncText=t;if(tab==='stats')render()}
+function syncSoon(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>sync(false),1500)}
+function merge(a,b){
+  const gone={...a.gone};for(const[id,t]of Object.entries(b.gone))gone[id]=Math.max(t,gone[id]||0);
+  const byId=new Map();for(const d of[...a.docs,...b.docs]){const o=byId.get(d.id);if(!o||(d.updated||0)>(o.updated||0))byId.set(d.id,d)}
+  return{docs:[...byId.values()].filter(d=>!(gone[d.id]>(d.updated||0))).sort((x,y)=>x.id<y.id?-1:1),gone};
+}
+async function drive(token,url,opt={}){
+  const r=await fetch(url,{...opt,headers:{...opt.headers,Authorization:'Bearer '+token}});
+  if(!r.ok){const e=new Error('Drive '+r.status);e.status=r.status;throw e}return r;
+}
+async function exchange(token){
+  const found=await(await drive(token,DRIVE+'?spaces=appDataFolder&fields=files(id)&orderBy=createdTime&q='+encodeURIComponent("name='paint-shelf.json'"))).json();
+  const id=found.files[0]&&found.files[0].id;
+  const remote=id?await(await drive(token,DRIVE+'/'+id+'?alt=media')).json():{docs:[],gone:{}};
+  /* read the shelf only now, so changes made while downloading are kept */
+  const m=merge({docs,gone:goneList()},{docs:remote.docs||[],gone:remote.gone||{}});
+  const changed=JSON.stringify([...docs].sort((x,y)=>x.id<y.id?-1:1))!==JSON.stringify(m.docs);
+  localStorage.setItem(GONE,JSON.stringify(m.gone));
+  if(changed){localStorage.setItem(KEY,JSON.stringify(m.docs));docs=m.docs;refresh()}
+  const body=JSON.stringify(m);if(body===JSON.stringify(remote))return;
+  if(id)return drive(token,UPLOAD+'/'+id+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+  const part='\r\n--paintshelf\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n';
+  await drive(token,UPLOAD+'?uploadType=multipart',{method:'POST',headers:{'Content-Type':'multipart/related; boundary=paintshelf'},body:part+JSON.stringify({name:'paint-shelf.json',parents:['appDataFolder']})+part+body+'\r\n--paintshelf--'});
+}
+async function sync(interactive){
+  if(!canSync()||!interactive&&!account())return;
+  if(syncing){syncAgain=true;return}
+  syncing=true;say('Sincronizando…');
+  try{
+    for(let tries=0;;tries++){
+      const t=await askToken(interactive);
+      if(t.status!=='ok'){say(t.status==='cancel'?'':t.status==='consent'?'Toque em Sincronizar agora para autorizar.':'O Google não liberou o acesso: '+t.detail);break}
+      try{await exchange(t.detail);say('Sincronizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.');break}
+      catch(e){if(e.status===401&&!tries){window.AndroidApp.driveForget(t.detail);continue}say(e.status?'O Drive recusou a sincronização (erro '+e.status+').':'Sem conexão. Sincronizo quando a internet voltar.');break}
+    }
+  }finally{syncing=false;if(syncAgain){syncAgain=false;syncSoon()}}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync(false)});
+window.addEventListener('online',()=>sync(false));
+function accountBox(){
+  const head=el('h3',{},'Conta Google');
+  if(!canSync())return[head,el('p',{className:'msg'},'Para entrar com o Google, instale o APK mais novo.')];
+  const me=account();
+  return[head,el('div',{className:'row'},me?el('button',{onclick:()=>sync(true)},'Sincronizar agora'):el('button',{className:'pri',onclick:()=>sync(true)},'Entrar com Google'),
+      me?el('button',{onclick:()=>{window.AndroidApp.driveSignOut();syncText='';render()}},'Sair'):null),
+    el('p',{className:'msg'},[me,syncText].filter(Boolean).join(' · ')||'Salva sua estante no seu Google Drive.')];
+}
 async function init(){
   render();
   fetch('paints.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>{db=a.map(([brand,name,range,color,sku,ean])=>{const sizes={},code=ean&&ean.split(' ').map(x=>{const[c,ml]=x.split(':');if(ml)sizes[c]=ml+' ml';return c}).join(' ');return{brand,name,range,color,sku,code,sizes}});dbState='ok';render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}).catch(()=>{dbState='failed';render()});
@@ -386,7 +443,7 @@ function stats(view){
   if(have.length){
     view.append(el('div',{className:'row'},el('button',{onclick:async e=>{const t='Minha coleção: '+total+' potes, '+brands.size+' marcas, '+hues.size+' cores.\n'+count(p=>p.brand||'Sem marca').map(([k,v])=>k+': '+v).join('\n');try{await navigator.clipboard.writeText(t);e.target.textContent='Resumo copiado'}catch(x){const box=el('textarea',{className:'copy',rows:6,readOnly:true,value:t});e.target.parentNode.after(box);box.select();e.target.textContent='Selecione e copie abaixo'}}},'Compartilhar resumo')));
   }
-  if(window.AndroidApp)view.append(...updateBox());
+  if(window.AndroidApp)view.append(...accountBox(),...updateBox());
   view.append(el('h3',{},'Seus dados'),el('div',{className:'row'},dl?el('button',{onclick:()=>exportData('csv')},'Exportar lista (CSV)'):null,dl?el('button',{onclick:()=>exportData('json')},'Salvar backup'):null,el('button',{onclick:()=>$('restore').click()},'Importar lista ou backup')),
     el('footer',{},'Nomes e cores de miniatura vêm do projeto miniature-paints, de Rick Fleuren (',el('a',{href:'paint-data-license.txt'},'licença MIT'),'). Cores Acrilex do catálogo de artesanato 2025. Listas TopColors e Daiara de lojas; Tekbond e Corfix dos catálogos dos fabricantes (Tekbond 2022 e 2025, Corfix 2020/2021). Essas quatro têm cores aproximadas, assim como as cores na tela.'));
 }
