@@ -99,7 +99,6 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .ring{position:relative}.ring[class*=fx-]::after{content:"";position:absolute;inset:-13px;border-radius:50%;-webkit-mask:radial-gradient(closest-side,#0000 40%,#000 43%);mask:radial-gradient(closest-side,#0000 40%,#000 43%)}
 .jar[class*=fx-]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--lvl,86%);border-radius:0 0 8px 8px;pointer-events:none}
 .jar.fx-neon{box-shadow:0 0 5px 1px var(--c),0 0 14px 3px var(--c)}.jar b{z-index:1}
-.pot .tag small.ml{display:inline-block;justify-self:center;border:1px solid currentColor;border-radius:99px;padding:0 6px;margin-top:2px}
 label.size{display:grid;gap:4px;margin:10px 0;font-size:.85rem}
 label.size select{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886;background:transparent;color:inherit;min-height:44px}
 label.size option{color:#000;background:#fff}
@@ -233,7 +232,7 @@ function family(c){if(!c)return'Supplies';const[h,s,l]=hsl(c);if(l<.12)return'Bl
 
 /* storage */
 function split(){paints=docs.filter(d=>d.kind!=='set').map(p=>({...p,qty:p.qty||0,color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:''}));sets=docs.filter(d=>d.kind==='set')}
-function refresh(){split();ready=true;$('status').textContent=paints.length+(paints.length===1?' tinta':' tintas')+(col?', salvas na sua conta':', salvas só neste aparelho');render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}
+function refresh(){split();ready=true;const n=oneEach(paints).length;$('status').textContent=n+(n===1?' tinta':' tintas')+(col?', salvas na sua conta':', salvas só neste aparelho');render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}
 async function write(id,data){
   if(col){const ref=col.doc(id);return data?ref.set(data):ref.delete()}
   const next=docs.filter(p=>p.id!==id);if(data)next.push({...data,id});
@@ -266,7 +265,10 @@ function finish(r){
 }
 function fx(n,r){const f=r&&r.color&&finish(r);if(f){n.classList.add('fx-'+f);n.style.setProperty('--c',r.color);n.title=n.title||'Acabamento: '+FIN[f]}return n}
 function jar(p){const n=p.qty<=0?'0%':low(p)?'24%':'86%',code=p.sku&&String(p.sku).length<7?p.sku:'';return fx(el('span',{className:p.color?'jar':'jar none',style:(p.color?'--c:'+p.color+';':'')+'--lvl:'+n},code?el('b',{},code):null),p)}
-function pot(p){return el('button',{className:'pot',onclick:()=>openDetail(p)},el('span',{className:'stand'},jar(p)),el('span',{className:'tag'},p.name,el('small',{},p.brand||''),el('small',{},[rl(p.range),jar(p).querySelector('b')?'':p.sku].filter(Boolean).join(' ')),p.size?el('small',{className:'ml'},p.size):null,low(p)?el('em',{},p.qty<=0?'comprar':'acabando'):p.qty>1?el('small',{},p.qty+' potes'):null))}
+const pkey=p=>JSON.stringify([p.brand,p.name,p.range||'']);
+const oneEach=list=>[...new Map(list.map(p=>[pkey(p),owned(p)||p])).values()];
+function pot(p){const all=paints.filter(x=>same(x,p)),total=all.reduce((t,x)=>t+Math.max(0,x.qty),0),some=all.some(low),j=jar({...p,qty:total,low:some});
+  return el('button',{className:'pot',onclick:()=>openDetail(p)},el('span',{className:'stand'},j),el('span',{className:'tag'},p.name,el('small',{},p.brand||''),el('small',{},[rl(p.range),j.querySelector('b')?'':p.sku].filter(Boolean).join(' ')),some?el('em',{},total<=0?'comprar':'acabando'):null))}
 function line(r,note,onclick){return el('button',{className:'line',type:'button',onclick:onclick||(()=>openDetail(owned(r)||r))},fx(el('span',{className:'sw',sw:r.color}),r),el('span',{},r.name,el('small',{},[r.brand,rl(r.range),r.size,note].filter(Boolean).join(' · '))),(owned(r)||{}).qty>0?el('small',{},'na estante'):owned(r)?el('small',{},'nos desejos'):null)}
 const empty=t=>el('div',{className:'empty'},t);
 function chips(list,cur,pick){$('chips').replaceChildren(...list.map(([v,t])=>el('button',{'aria-pressed':String(v===cur),onclick:()=>{pick(v);render()}},t)))}
@@ -288,7 +290,7 @@ function render(){
     chips([['all','Por cor'],['brand','Por marca'],['wish','Desejos']],filter,v=>filter=v);
     if(filter==='wish'&&paints.some(low))view.append(el('div',{className:'row'},el('button',{onclick:e=>copyWish(e.target)},'Copiar lista de desejos')));
     if(!ready)return view.append(el('h3',{},'Carregando…'));
-    let list=paints.filter(p=>hit(p)&&(filter!=='wish'||low(p)));
+    let list=oneEach(paints.filter(p=>hit(p)&&(filter!=='wish'||low(p))));
     if(!list.length)return view.append(el('h3',{}),el('div',{className:'grid'},empty(!paints.length?'Sua estante está vazia. Toque em Adicionar, aqui embaixo.':filter==='wish'?'Nada para comprar. Tintas marcadas como acabando ou zeradas aparecem aqui.':'Nenhuma tinta da sua estante corresponde.')));
     if(filter!=='brand'){const g=[...list].sort((a,b)=>FAMS.indexOf(family(a.color))-FAMS.indexOf(family(b.color))||light(b.color)-light(a.color));return view.append(el('h3',{}),el('div',{className:'grid'},...g.map(pot)))}
     const group=filter==='brand'?p=>p.brand||'Sem marca':p=>family(p.color);
@@ -465,7 +467,7 @@ function drawDetail(){
     const all=paints.filter(x=>same(x,mine)).sort((a,b)=>bySize(a.size,b.size)),used=new Set(all.map(x=>x.size)),free=SIZES.filter(v=>!used.has(v));
     const go_=id=>{openId=id;drawDetail()};
     const pick=(label,first,list,change)=>el('label',{className:'size'},label,el('select',{onchange:e=>{if(e.target.value)change(e.target.value)}},el('option',{value:''},first),...list.map(v=>el('option',{value:v},v))));
-    if(all.length>1)parts.push(el('div',{className:'row sizes'},...all.map(x=>el('button',{type:'button','aria-pressed':String(x.id===mine.id),onclick:()=>go_(x.id)},(x.size||'Sem tamanho')+' · '+x.qty))));
+    parts.push(el('h3',{},'Seus potes'),el('div',{className:'row sizes'},...all.map(x=>el('button',{type:'button','aria-pressed':String(x.id===mine.id),onclick:()=>go_(x.id)},(x.size||'Sem tamanho')+' · '+x.qty))));
     const resize=async size=>{const other=all.find(x=>x.id!==mine.id&&x.size===size);if(other){if(await save(other.id,{...other,qty:other.qty+mine.qty})){openId=other.id;await save(mine.id,null)}}else await save(mine.id,{...mine,size})};
     parts.push(pick(mine.size?'Tamanho deste pote':'Qual o tamanho deste pote?',mine.size||'Escolher',SIZES.filter(v=>v!==mine.size),resize));
     if(pendingCode)parts.push(el('button',{className:'link',type:'button',onclick:async()=>{const code=pendingCode;pendingCode='';if(await save(mine.id,{...mine,code}))drawDetail()}},'Ligar o código '+pendingCode+' a este pote'));
