@@ -538,14 +538,14 @@ async function startCam(){
   stopCam();const mine=session,v=$('video');
   $('smsg').textContent='Abrindo a câmera…';
   try{
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}}});
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
     if(mine!==session){s.getTracks().forEach(t=>t.stop());return}
     stream=s;v.srcObject=s;v.hidden=false;await v.play();
     $('smsg').textContent='Câmera ligada. Segure o código reto, ocupando quase toda a imagem.';
-    let turn=false,last='',seen=0;
+    let n=0,last='',seen=0;
     (function tick(){
       if(mine!==session)return;
-      if(v.videoWidth){const c=decode(v,v.videoWidth,v.videoHeight,1000,turn);turn=!turn;if(c){if(!$('rapid').checked)return found(c);if(c!==last||Date.now()-seen>2500)found(c);last=c;seen=Date.now()}}
+      if(v.videoWidth){const c=decode(v,v.videoWidth,v.videoHeight,n%4<2?1100:1920,n%2===1);n++;if(c){if(!$('rapid').checked)return found(c);if(c!==last||Date.now()-seen>2500)found(c);last=c;seen=Date.now()}}
       timer=setTimeout(tick,150);
     })();
   }catch(e){if(mine===session){stopCam();$('smsg').textContent='A câmera ao vivo não funciona aqui. Use "Tirar uma foto".';$('live').hidden=true}}
