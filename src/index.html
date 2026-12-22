@@ -510,10 +510,11 @@ $('form').onsubmit=async e=>{
 $('cancel').onclick=()=>$('editor').close();
 
 /* scanning */
+const hasCode=(x,c)=>String(x.code||'').split(' ').includes(c);
 let busy=false;
 async function addScanned(code){
   if(busy)return;busy=true;
-  const p=paints.find(x=>x.code===code),r=p?null:db.find(x=>x.code===code),m=p||(r&&owned(r));
+  const p=paints.find(x=>hasCode(x,code)),r=p?null:db.find(x=>hasCode(x,code)),m=p||(r&&owned(r));
   if(!m&&!r){$('smsg').textContent='Código '+code+' ainda sem tinta. Desligue a leitura rápida e leia de novo para ligar.';busy=false;return}
   const rec=m?{...m,qty:m.qty+1,low:false,code:m.code||code}:{name:r.name,brand:r.brand,range:r.range,color:r.color,sku:r.sku||'',qty:1,code,notes:''};
   const id=m?m.id:uid('p');
@@ -525,9 +526,9 @@ function found(raw){
   const code=norm(raw);if(!code)return;
   if($('rapid').checked&&$('scanner').open)return addScanned(code);
   closeScanner();
-  const p=paints.find(x=>x.code===code);
+  const p=paints.find(x=>hasCode(x,code));
   if(p)return openDetail(p);
-  const r=db.find(x=>x.code===code);
+  const r=db.find(x=>hasCode(x,code));
   if(r){const m=owned(r);pendingCode='';if(m&&!m.code)save(m.id,{...m,code});return openDetail(m||r)}
   pendingCode=code;go('find');
 }
