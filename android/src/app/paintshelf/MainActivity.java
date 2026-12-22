@@ -30,7 +30,17 @@ public class MainActivity extends Activity {
       }
     }).start();
     web = new WebView(this);
-    setContentView(web);
+    // Android 15+ draws behind the system bars, so keep the page inside them.
+    android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+    root.setBackgroundColor(0xffe8e8e5);
+    root.addView(web);
+    root.setOnApplyWindowInsetsListener(new android.view.View.OnApplyWindowInsetsListener() {
+      @Override public android.view.WindowInsets onApplyWindowInsets(android.view.View v, android.view.WindowInsets i) {
+        v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
+        return i.consumeSystemWindowInsets();
+      }
+    });
+    setContentView(root);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
