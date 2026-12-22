@@ -99,6 +99,11 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .ring{position:relative}.ring[class*=fx-]::after{content:"";position:absolute;inset:-13px;border-radius:50%;-webkit-mask:radial-gradient(closest-side,#0000 40%,#000 43%);mask:radial-gradient(closest-side,#0000 40%,#000 43%)}
 .jar[class*=fx-]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--lvl,86%);border-radius:0 0 8px 8px;pointer-events:none}
 .jar.fx-neon{box-shadow:0 0 5px 1px var(--c),0 0 14px 3px var(--c)}.jar b{z-index:1}
+.pot .tag small.ml{display:inline-block;justify-self:center;border:1px solid currentColor;border-radius:99px;padding:0 6px;margin-top:2px}
+label.size{display:grid;gap:4px;margin:10px 0;font-size:.85rem}
+label.size select{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886;background:transparent;color:inherit;min-height:44px}
+label.size option{color:#000;background:#fff}
+.row.sizes{flex-wrap:wrap}.row.sizes button[aria-pressed=true]{outline:2px solid currentColor;font-weight:700}
 </style>
 </head>
 <body>
@@ -175,6 +180,7 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
       <label>Cor<input type="color" id="f_color" value="#2f3fbf"></label>
       <label>Quantidade<input type="number" id="f_qty" min="0" max="999" value="1" inputmode="numeric"></label>
     </div>
+    <label>Tamanho do pote<input id="f_size" list="sizelist" maxlength="20" placeholder="ex.: 60 ml"></label><datalist id="sizelist"></datalist>
     <label>Código de barras<input id="f_code" inputmode="numeric" maxlength="40"></label>
     <label>Observações<textarea id="f_notes" rows="2" maxlength="500"></textarea></label>
     <div class="row"><button class="pri" type="submit">Salvar tinta</button><button type="button" id="cancel">Cancelar</button></div>
@@ -198,7 +204,10 @@ const uid=c=>c+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const norm=c=>{c=String(c||'').replace(/\s/g,'');return /^\d{12}$/.test(c)?'0'+c:c};
 const low=p=>p.qty<=0||p.low;
 const same=(p,r)=>p.brand===r.brand&&p.name===r.name&&(p.range||'')===(r.range||'');
-const owned=r=>paints.find(p=>same(p,r));
+const owned=r=>paints.find(p=>same(p,r)&&p.qty>0)||paints.find(p=>same(p,r));
+const SIZES=['15 ml','17 ml','18 ml','20 ml','37 ml','60 ml','100 ml','120 ml','250 ml','500 ml'];
+const sized=(r,size)=>paints.find(p=>same(p,r)&&p.size===size)||paints.find(p=>same(p,r)&&!p.size);
+const bySize=(a,b)=>(parseFloat(a)||0)-(parseFloat(b)||0);
 
 /* color math */
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
@@ -235,7 +244,7 @@ async function save(id,data){try{await write(id,data&&strip(data));return true}c
 function local(){try{docs=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){docs=[]}refresh()}
 async function init(){
   render();
-  fetch('paints.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>{db=a.map(([brand,name,range,color,sku,code])=>({brand,name,range,color,sku,code}));dbState='ok';render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}).catch(()=>{dbState='failed';render()});
+  fetch('paints.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>{db=a.map(([brand,name,range,color,sku,ean])=>{const sizes={},code=ean&&ean.split(' ').map(x=>{const[c,ml]=x.split(':');if(ml)sizes[c]=ml+' ml';return c}).join(' ');return{brand,name,range,color,sku,code,sizes}});dbState='ok';render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}).catch(()=>{dbState='failed';render()});
   try{
     window.claude?.use('downloads').then(d=>{dl=d;render()});
     const d=await window.claude?.use('db'),u=await window.claude?.use('user');
@@ -257,8 +266,8 @@ function finish(r){
 }
 function fx(n,r){const f=r&&r.color&&finish(r);if(f){n.classList.add('fx-'+f);n.style.setProperty('--c',r.color);n.title=n.title||'Acabamento: '+FIN[f]}return n}
 function jar(p){const n=p.qty<=0?'0%':low(p)?'24%':'86%',code=p.sku&&String(p.sku).length<7?p.sku:'';return fx(el('span',{className:p.color?'jar':'jar none',style:(p.color?'--c:'+p.color+';':'')+'--lvl:'+n},code?el('b',{},code):null),p)}
-function pot(p){return el('button',{className:'pot',onclick:()=>openDetail(p)},el('span',{className:'stand'},jar(p)),el('span',{className:'tag'},p.name,el('small',{},p.brand||''),el('small',{},[rl(p.range),jar(p).querySelector('b')?'':p.sku].filter(Boolean).join(' ')),low(p)?el('em',{},p.qty<=0?'comprar':'acabando'):p.qty>1?el('small',{},p.qty+' potes'):null))}
-function line(r,note,onclick){return el('button',{className:'line',type:'button',onclick:onclick||(()=>openDetail(owned(r)||r))},fx(el('span',{className:'sw',sw:r.color}),r),el('span',{},r.name,el('small',{},[r.brand,rl(r.range),note].filter(Boolean).join(' · '))),(owned(r)||{}).qty>0?el('small',{},'na estante'):owned(r)?el('small',{},'nos desejos'):null)}
+function pot(p){return el('button',{className:'pot',onclick:()=>openDetail(p)},el('span',{className:'stand'},jar(p)),el('span',{className:'tag'},p.name,el('small',{},p.brand||''),el('small',{},[rl(p.range),jar(p).querySelector('b')?'':p.sku].filter(Boolean).join(' ')),p.size?el('small',{className:'ml'},p.size):null,low(p)?el('em',{},p.qty<=0?'comprar':'acabando'):p.qty>1?el('small',{},p.qty+' potes'):null))}
+function line(r,note,onclick){return el('button',{className:'line',type:'button',onclick:onclick||(()=>openDetail(owned(r)||r))},fx(el('span',{className:'sw',sw:r.color}),r),el('span',{},r.name,el('small',{},[r.brand,rl(r.range),r.size,note].filter(Boolean).join(' · '))),(owned(r)||{}).qty>0?el('small',{},'na estante'):owned(r)?el('small',{},'nos desejos'):null)}
 const empty=t=>el('div',{className:'empty'},t);
 function chips(list,cur,pick){$('chips').replaceChildren(...list.map(([v,t])=>el('button',{'aria-pressed':String(v===cur),onclick:()=>{pick(v);render()}},t)))}
 
@@ -449,14 +458,27 @@ let current=null;
 function openDetail(p){if($('mixer').open)$('mixer').close();$('detail').dataset.mode='paint';current=p;openId=p.id||null;drawDetail();if(!$('detail').open)$('detail').showModal()}
 function drawDetail(){
   if(openId){const p=paints.find(x=>x.id===openId);if(!p)return $('detail').close();current=p}
-  const p=current,d=$('detail'),mine=openId?p:owned(p);if(mine&&!openId){openId=mine.id;return drawDetail()}
-  const parts=[el('button',{className:'x',type:'button','aria-label':'Fechar',onclick:()=>d.close()},'×'),el('div',{className:'hero'},jar({...p,qty:mine?mine.qty:1,low:mine?mine.low:false}),el('div',{},el('h2',{},p.name),el('div',{className:'sub'},[p.brand,rl(p.range),p.sku].filter(Boolean).join(' · '))))];
+  const p=current,d=$('detail'),mine=openId?p:p.size?sized(p,p.size):owned(p);if(mine&&!openId){current=mine;openId=mine.id;return drawDetail()}
+  const parts=[el('button',{className:'x',type:'button','aria-label':'Fechar',onclick:()=>d.close()},'×'),el('div',{className:'hero'},jar({...p,qty:mine?mine.qty:1,low:mine?mine.low:false}),el('div',{},el('h2',{},p.name),el('div',{className:'sub'},[p.brand,rl(p.range),p.sku,mine&&p.size].filter(Boolean).join(' · '))))];
   if(mine){
     const set=n=>save(mine.id,{...mine,qty:Math.max(0,n)});
+    const all=paints.filter(x=>same(x,mine)).sort((a,b)=>bySize(a.size,b.size)),used=new Set(all.map(x=>x.size)),free=SIZES.filter(v=>!used.has(v));
+    const go_=id=>{openId=id;drawDetail()};
+    const pick=(label,first,list,change)=>el('label',{className:'size'},label,el('select',{onchange:e=>{if(e.target.value)change(e.target.value)}},el('option',{value:''},first),...list.map(v=>el('option',{value:v},v))));
+    if(all.length>1)parts.push(el('div',{className:'row sizes'},...all.map(x=>el('button',{type:'button','aria-pressed':String(x.id===mine.id),onclick:()=>go_(x.id)},(x.size||'Sem tamanho')+' · '+x.qty))));
+    const resize=async size=>{const other=all.find(x=>x.id!==mine.id&&x.size===size);if(other){if(await save(other.id,{...other,qty:other.qty+mine.qty})){openId=other.id;await save(mine.id,null)}}else await save(mine.id,{...mine,size})};
+    parts.push(pick(mine.size?'Tamanho deste pote':'Qual o tamanho deste pote?',mine.size||'Escolher',SIZES.filter(v=>v!==mine.size),resize));
+    if(pendingCode)parts.push(el('button',{className:'link',type:'button',onclick:async()=>{const code=pendingCode;pendingCode='';if(await save(mine.id,{...mine,code}))drawDetail()}},'Ligar o código '+pendingCode+' a este pote'));
     parts.push(el('div',{className:'step'},el('button',{'aria-label':'Menos uma',onclick:()=>set(mine.qty-1)},'−'),el('b',{},String(mine.qty)),el('button',{'aria-label':'Mais uma',onclick:()=>set(mine.qty+1)},'+'),el('button',{'aria-pressed':String(!!mine.low),onclick:()=>save(mine.id,{...mine,low:!mine.low})},'Acabando')),
-      el('div',{className:'row'},el('button',{onclick:()=>{d.close();openEditor(mine)}},'Editar')),el('button',{className:'link',onclick:e=>{if(e.target.textContent==='Remover da estante'){e.target.textContent='Toque de novo para remover';return}d.close();save(mine.id,null)}},'Remover da estante'));
+      el('div',{className:'row'},el('button',{onclick:()=>{d.close();openEditor(mine)}},'Editar')),
+      pick('Tenho também em outro tamanho','Adicionar tamanho',free,async size=>{const id=uid('p'),rec={name:mine.name,brand:mine.brand,range:mine.range,color:mine.color,sku:mine.sku||'',size,qty:1,code:pendingCode,notes:''};if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}}),el('button',{className:'link',onclick:e=>{if(e.target.textContent==='Remover da estante'){e.target.textContent='Toque de novo para remover';return}d.close();save(mine.id,null)}},'Remover da estante'));
   }else{
-    const add=async qty=>{const id=uid('p');const rec={name:p.name,brand:p.brand,range:p.range,color:p.color,sku:p.sku||'',qty,code:p.code||pendingCode,notes:''};if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}};
+    const have=paints.filter(x=>same(x,p)&&x.size).map(x=>x.size),sel=el('select',{},el('option',{value:''},'Não informar'),...SIZES.map(v=>el('option',{value:v},v)));sel.value=p.size||'';
+    parts.push(el('label',{className:'size'},'Tamanho do pote',sel));
+    if(have.length)parts.push(el('p',{className:'sub'},'Você já tem em '+have.join(', ')+'.'));
+    const add=async qty=>{const id=uid('p'),size=sel.value;const rec={name:p.name,brand:p.brand,range:p.range,color:p.color,sku:p.sku||'',size,qty,code:pendingCode||(p.code&&!p.code.includes(' ')?p.code:''),notes:''};
+      const same_=size&&paints.find(x=>same(x,p)&&x.size===size);if(same_){openId=same_.id;return drawDetail()}
+      if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}};
     parts.push(el('div',{className:'row'},el('button',{className:'pri',onclick:()=>add(1)},'Eu tenho'),el('button',{onclick:()=>add(0)},'Lista de desejos')));
   }
   const section=(title,list,none)=>{if(!list.length)return parts.push(el('h3',{},title),el('p',{className:'sub'},none));const rows=el('div',{className:'rows'},...list.map(([dist,r])=>line(r,closeness(dist)))),rest=[...rows.children].slice(3);parts.push(el('h3',{},title),rows);for(const x of rest)x.hidden=true;if(rest.length)parts.push(el('button',{className:'link',type:'button',onclick:e=>{for(const x of rest)x.hidden=false;e.target.remove()}},'Ver mais '+rest.length))};
@@ -498,12 +520,12 @@ function openRecipe(s,draft){
 function openEditor(p,code){
   if(!ready)return;editing=p;const v=p||{};
   $('etitle').textContent=p?'Editar tinta':'Sua própria tinta';
-  $('f_name').value=v.name||'';$('f_brand').value=v.brand||'';$('f_range').value=v.range||'';$('f_color').value=v.color||'#2f3fbf';$('f_qty').value=v.qty??1;$('f_code').value=v.code||code||pendingCode;$('f_notes').value=v.notes||'';$('emsg').textContent='';
+  $('f_name').value=v.name||'';$('f_brand').value=v.brand||'';$('f_range').value=v.range||'';$('f_color').value=v.color||'#2f3fbf';$('f_qty').value=v.qty??1;$('f_size').value=v.size||'';$('sizelist').replaceChildren(...SIZES.map(v=>el('option',{value:v})));$('f_code').value=v.code||code||pendingCode;$('f_notes').value=v.notes||'';$('emsg').textContent='';
   $('editor').showModal();
 }
 $('form').onsubmit=async e=>{
   e.preventDefault();
-  const data={...(editing||{}),name:$('f_name').value.trim(),brand:$('f_brand').value.trim(),range:$('f_range').value.trim(),color:editing&&!editing.color&&$('f_color').value==='#2f3fbf'?'':$('f_color').value,qty:Math.max(0,parseInt($('f_qty').value,10)||0),code:norm($('f_code').value),notes:$('f_notes').value.trim()};
+  const data={...(editing||{}),name:$('f_name').value.trim(),brand:$('f_brand').value.trim(),range:$('f_range').value.trim(),color:editing&&!editing.color&&$('f_color').value==='#2f3fbf'?'':$('f_color').value,qty:Math.max(0,parseInt($('f_qty').value,10)||0),code:norm($('f_code').value),size:$('f_size').value.trim().replace(/^(\d+)\s*(ml)?$/i,'$1 ml'),notes:$('f_notes').value.trim()};
   if(!data.name)return $('emsg').textContent='Dê um nome à tinta.';
   if(await save(editing?editing.id:uid('p'),data)){pendingCode='';$('editor').close();render()}else $('emsg').textContent='Não foi possível salvar. Tente de novo.';
 };
@@ -512,13 +534,19 @@ $('cancel').onclick=()=>$('editor').close();
 /* scanning */
 const hasCode=(x,c)=>String(x.code||'').split(' ').includes(c);
 let busy=false;
+/* which catalog paint and which shelf pot a code points to */
+function match(code){
+  const r=db.find(x=>hasCode(x,code)),size=r&&r.sizes&&r.sizes[code]||'';
+  const mine=size?sized(r,size):paints.find(x=>hasCode(x,code))||(r&&owned(r));
+  return{r,size,mine};
+}
 async function addScanned(code){
   if(busy)return;busy=true;
-  const p=paints.find(x=>hasCode(x,code)),r=p?null:db.find(x=>hasCode(x,code)),m=p||(r&&owned(r));
+  const{r,size,mine:m}=match(code);
   if(!m&&!r){$('smsg').textContent='Código '+code+' ainda sem tinta. Desligue a leitura rápida e leia de novo para ligar.';busy=false;return}
-  const rec=m?{...m,qty:m.qty+1,low:false,code:m.code||code}:{name:r.name,brand:r.brand,range:r.range,color:r.color,sku:r.sku||'',qty:1,code,notes:''};
+  const rec=m?{...m,qty:m.qty+1,low:false,size:m.size||size,code:m.code||code}:{name:r.name,brand:r.brand,range:r.range,color:r.color,sku:r.sku||'',size,qty:1,code,notes:''};
   const id=m?m.id:uid('p');
-  if(await save(id,rec)){$('smsg').textContent='Adicionada: '+rec.name+(rec.qty>1?', agora '+rec.qty+' potes':'')+'.';$('rlog').prepend(el('div',{className:'line'},fx(el('span',{className:'sw',sw:rec.color}),rec),el('span',{},rec.name,el('small',{},rec.brand||''))));navigator.vibrate?.(60)}
+  if(await save(id,rec)){$('smsg').textContent='Adicionada: '+rec.name+(rec.size?' '+rec.size:'')+(rec.qty>1?', agora '+rec.qty+' potes':'')+'.';$('rlog').prepend(el('div',{className:'line'},fx(el('span',{className:'sw',sw:rec.color}),rec),el('span',{},rec.name,el('small',{},rec.brand||''))));navigator.vibrate?.(60)}
   else $('smsg').textContent='Não foi possível salvar. Tente de novo.';
   busy=false;
 }
@@ -526,10 +554,9 @@ function found(raw){
   const code=norm(raw);if(!code)return;
   if($('rapid').checked&&$('scanner').open)return addScanned(code);
   closeScanner();
-  const p=paints.find(x=>hasCode(x,code));
-  if(p)return openDetail(p);
-  const r=db.find(x=>hasCode(x,code));
-  if(r){const m=owned(r);pendingCode='';if(m&&!m.code)save(m.id,{...m,code});return openDetail(m||r)}
+  const{r,size,mine}=match(code);
+  if(mine){pendingCode='';if(size&&!mine.size||!mine.code)save(mine.id,{...mine,size:mine.size||size,code:mine.code||code});return openDetail({...mine,size:mine.size||size,code:mine.code||code})}
+  if(r){pendingCode='';return openDetail({...r,size,code})}
   pendingCode=code;go('find');
 }
 /* decoding */
@@ -594,7 +621,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)sto
 /* export and restore */
 async function exportData(kind){
   const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
-  const data=kind==='json'?JSON.stringify(docs):'\ufeff'+[['Nome','Marca','Linha','Cor','Quantidade','Acabando','Código de barras','Observações'],...paints.map(p=>[p.name,p.brand,p.range,p.color,p.qty,p.low?'sim':'',p.code,p.notes])].map(r=>r.map(cell).join(',')).join('\n');
+  const data=kind==='json'?JSON.stringify(docs):'\ufeff'+[['Nome','Marca','Linha','Cor','Quantidade','Acabando','Código de barras','Observações','Tamanho'],...paints.map(p=>[p.name,p.brand,p.range,p.color,p.qty,p.low?'sim':'',p.code,p.notes,p.size])].map(r=>r.map(cell).join(',')).join('\n');
   try{await dl.save({filename:kind==='json'?'paint-shelf-backup.json':'paints.csv',data})}catch(e){}
 }
 function csvRows(t){
@@ -609,7 +636,7 @@ function csvRows(t){
 async function importCsv(text){
   const[head,...rows]=csvRows(text),h=(head||[]).map(x=>fold(x.trim()));
   const at=(...n)=>h.findIndex(x=>n.includes(x));
-  const col_={name:at('nome','name','paint','paint name','tinta'),brand:at('marca','brand','manufacturer'),range:at('linha','range','line'),color:at('cor','color','hex'),qty:at('quantidade','quantity','qty'),low:at('acabando','running low'),code:at('codigo de barras','barcode','ean','upc'),notes:at('observacoes','notes')};
+  const col_={name:at('nome','name','paint','paint name','tinta'),brand:at('marca','brand','manufacturer'),range:at('linha','range','line'),color:at('cor','color','hex'),qty:at('quantidade','quantity','qty'),low:at('acabando','running low'),code:at('codigo de barras','barcode','ean','upc'),notes:at('observacoes','notes'),size:at('tamanho','size')};
   if(col_.name<0)throw 0;
   const idx=new Map();for(const r of db){const k=fold(r.brand+'|'+r.name);idx.has(k)?idx.get(k).push(r):idx.set(k,[r])}
   let n=0,had=0;const added=[];
@@ -617,8 +644,8 @@ async function importCsv(text){
     const g=k=>col_[k]<0?'':(row[col_[k]]||'').trim().replace(/^'(?=[=+\-@])/,'');
     if(!g('name'))continue;
     const m=idx.get(fold(g('brand')+'|'+g('name')))||[],r=m.find(x=>fold(x.range||'')===fold(g('range')))||m[0]||{};
-    const rec={name:r.name||g('name'),brand:r.brand||g('brand'),range:g('range')||r.range||'',color:/^#[0-9a-f]{6}$/i.test(g('color'))?g('color'):r.color||'',sku:r.sku||'',qty:g('qty')===''?1:Math.max(0,parseInt(g('qty'),10)||0),low:!!g('low'),code:norm(g('code')),notes:g('notes')};
-    if([...paints,...added].some(x=>same(x,rec)||(!g('range')&&x.brand===rec.brand&&fold(x.name)===fold(rec.name)))){had++;continue}
+    const rec={name:r.name||g('name'),brand:r.brand||g('brand'),range:g('range')||r.range||'',color:/^#[0-9a-f]{6}$/i.test(g('color'))?g('color'):r.color||'',sku:r.sku||'',qty:g('qty')===''?1:Math.max(0,parseInt(g('qty'),10)||0),low:!!g('low'),code:norm(g('code')),notes:g('notes'),size:g('size')};
+    if([...paints,...added].some(x=>same(x,rec)&&(x.size||'')===rec.size||(!g('range')&&!rec.size&&x.brand===rec.brand&&fold(x.name)===fold(rec.name)))){had++;continue}
     if(await save(uid('p'),rec)){added.push(rec);n++}
   }
   return n+' tintas importadas'+(had?', '+had+' já estavam na estante':'')+'.';
@@ -634,7 +661,7 @@ async function restore(e){
   }catch(x){$('status').textContent='Não reconheci o arquivo. Use um backup do app ou um CSV com a coluna Nome.'}
 }
 async function copyWish(btn){
-  const text=paints.filter(low).map(p=>'- '+[p.name,p.brand,rl(p.range),p.sku].filter(Boolean).join(', ')).join('\n');
+  const text=paints.filter(low).map(p=>'- '+[p.name,p.brand,rl(p.range),p.sku,p.size].filter(Boolean).join(', ')).join('\n');
   try{await navigator.clipboard.writeText(text);btn.textContent='Lista copiada'}
   catch(e){const t=el('textarea',{className:'copy',rows:6,readOnly:true,value:text});btn.parentNode.after(t);t.select();btn.textContent='Selecione e copie abaixo'}
 }
