@@ -375,9 +375,25 @@ function stats(view){
   if(have.length){
     view.append(el('div',{className:'row'},el('button',{onclick:async e=>{const t='Minha coleção: '+total+' potes, '+brands.size+' marcas, '+hues.size+' cores.\n'+count(p=>p.brand||'Sem marca').map(([k,v])=>k+': '+v).join('\n');try{await navigator.clipboard.writeText(t);e.target.textContent='Resumo copiado'}catch(x){const box=el('textarea',{className:'copy',rows:6,readOnly:true,value:t});e.target.parentNode.after(box);box.select();e.target.textContent='Selecione e copie abaixo'}}},'Compartilhar resumo')));
   }
+  if(window.AndroidApp)view.append(...updateBox());
   view.append(el('h3',{},'Seus dados'),el('div',{className:'row'},dl?el('button',{onclick:()=>exportData('csv')},'Exportar lista (CSV)'):null,dl?el('button',{onclick:()=>exportData('json')},'Salvar backup'):null,el('button',{onclick:()=>$('restore').click()},'Importar lista ou backup')),
     el('footer',{},'Nomes e cores de miniatura vêm do projeto miniature-paints, de Rick Fleuren (',el('a',{href:'paint-data-license.txt'},'licença MIT'),'). Cores Acrilex do catálogo de artesanato 2025. Listas TopColors e Daiara de lojas; Tekbond e Corfix dos catálogos dos fabricantes (Tekbond 2022 e 2025, Corfix 2020/2021). Essas quatro têm cores aproximadas, assim como as cores na tela.'));
 }
+
+/* app updates (Android only) */
+let appVersion='',updateText='',checking=false;
+fetch('version.json').then(r=>r.json()).then(v=>{appVersion=v.version;if(tab==='stats')render()}).catch(()=>{});
+function updateBox(){
+  return[el('h3',{},'Aplicativo'),el('div',{className:'row'},el('button',{disabled:checking,onclick:()=>{
+    if(!window.AndroidApp.checkUpdate){updateText='Para usar este botão, instale o APK mais novo.';return render()}
+    checking=true;updateText='Procurando…';render();window.AndroidApp.checkUpdate()}},'Buscar atualizações')),
+    el('p',{className:'msg'},updateText||(appVersion?'Versão '+appVersion:''))];
+}
+window.onUpdate=status=>{
+  checking=false;
+  updateText={current:'Você já tem a versão mais recente'+(appVersion?' ('+appVersion+')':'')+'.',apk:'Há uma versão nova que precisa de um APK novo.',error:'Não consegui buscar. Confira a internet e tente de novo.'}[status]||'';
+  render();
+};
 
 /* mixer */
 let mix=[];

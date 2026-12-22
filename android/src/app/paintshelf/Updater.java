@@ -11,7 +11,7 @@ import java.security.MessageDigest;
 class Updater {
   private static final String BASE = "https://raw.githubusercontent.com/lcruzodontologia/paint-shelf/main/web/";
   private static final String[] FILES = {"index.html", "paints.json", "spectral.js", "zxing.js", "paint-data-license.txt"};
-  private static final int NATIVE = 2;
+  private static final int NATIVE = 3;
 
   private static int version(InputStream in) throws Exception {
     return new JSONObject(new String(read(in), "UTF-8")).getInt("version");
@@ -29,7 +29,8 @@ class Updater {
   }
 
   private static byte[] fetch(String name) throws IOException {
-    HttpURLConnection c = (HttpURLConnection) new URL(BASE + name).openConnection();
+    HttpURLConnection c = (HttpURLConnection) new URL(BASE + name + "?t=" + System.currentTimeMillis()).openConnection();
+    c.setRequestProperty("Cache-Control", "no-cache");
     c.setConnectTimeout(10000);
     c.setReadTimeout(20000);
     c.setUseCaches(false);
@@ -56,16 +57,19 @@ class Updater {
     return downloaded(dir) > bundled(x) ? dir : null;
   }
 
-  /** Runs off the main thread. Returns true when a new version is ready. */
-  static boolean check(Context x) {
+  /** Runs off the main thread. Returns "new", "current", "apk" or "error". */
+  static synchronized String check(Context x) {
     File tmp = new File(x.getFilesDir(), "web-tmp");
     try {
       byte[] manifest = fetch("version.json");
       JSONObject m = new JSONObject(new String(manifest, "UTF-8"));
       int have = Math.max(bundled(x), downloaded(new File(x.getFilesDir(), "web")));
-      if (m.getInt("version") <= have || m.optInt("minNative", 1) > NATIVE) return false;
+      File waiting = new File(x.getFilesDir(), "web-next");
+      if (downloaded(waiting) >= m.getInt("version") && downloaded(waiting) > have) return "new";
+      if (m.getInt("version") <= have) return "current";
+      if (m.optInt("minNative", 1) > NATIVE) return "apk";
       delete(tmp);
-      if (!tmp.mkdirs()) return false;
+      if (!tmp.mkdirs()) return "error";
       for (String name : FILES) {
         byte[] data = fetch(name);
         if (!sha256(data).equals(m.getJSONObject("files").getString(name))) throw new IOException("hash");
@@ -74,10 +78,10 @@ class Updater {
       write(new File(tmp, "version.json"), manifest);
       File next = new File(x.getFilesDir(), "web-next");
       delete(next);
-      return tmp.renameTo(next);
+      return tmp.renameTo(next) ? "new" : "error";
     } catch (Exception e) {
       delete(tmp);
-      return false;
+      return "error";
     }
   }
 

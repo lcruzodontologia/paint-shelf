@@ -17,13 +17,14 @@ public class MainActivity extends Activity {
   private ValueCallback<Uri[]> fileCallback;
   private PermissionRequest cameraRequest;
   private Uri photo;
+  private volatile File updated;
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
-    final File updated = Updater.current(this);
+    updated = Updater.current(this);
     new Thread(new Runnable() {
       @Override public void run() {
-        if (!Updater.check(getApplicationContext())) return;
+        if (!"new".equals(Updater.check(getApplicationContext()))) return;
         runOnUiThread(new Runnable() {
           @Override public void run() { Toast.makeText(MainActivity.this, "Atualização baixada. Feche e abra o app para usar.", Toast.LENGTH_LONG).show(); }
         });
@@ -127,6 +128,27 @@ public class MainActivity extends Activity {
   }
 
   private class Bridge {
+    /** The "Buscar atualizações" button: download and switch to the new version right away. */
+    @JavascriptInterface public void checkUpdate() {
+      new Thread(new Runnable() {
+        @Override public void run() {
+          final String status = Updater.check(getApplicationContext());
+          runOnUiThread(new Runnable() {
+            @Override public void run() {
+              if ("new".equals(status)) {
+                updated = Updater.current(MainActivity.this);
+                web.clearCache(false);
+                web.reload();
+                Toast.makeText(MainActivity.this, "App atualizado.", Toast.LENGTH_LONG).show();
+              } else {
+                web.evaluateJavascript("window.onUpdate&&onUpdate('" + status + "')", null);
+              }
+            }
+          });
+        }
+      }).start();
+    }
+
     @JavascriptInterface public void save(String name, String text) {
       String message;
       try {
