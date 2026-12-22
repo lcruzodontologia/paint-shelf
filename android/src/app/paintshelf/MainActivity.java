@@ -1,0 +1,136 @@
+package app.paintshelf;
+
+import android.app.Activity;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.webkit.*;
+import android.widget.Toast;
+import java.io.*;
+
+public class MainActivity extends Activity {
+  private static final String HOST = "appassets.androidplatform.net";
+  private WebView web;
+  private ValueCallback<Uri[]> fileCallback;
+  private PermissionRequest cameraRequest;
+  private Uri photo;
+
+  @Override protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    final File updated = Updater.current(this);
+    new Thread(new Runnable() {
+      @Override public void run() {
+        if (!Updater.check(getApplicationContext())) return;
+        runOnUiThread(new Runnable() {
+          @Override public void run() { Toast.makeText(MainActivity.this, "Atualização baixada. Feche e abra o app para usar.", Toast.LENGTH_LONG).show(); }
+        });
+      }
+    }).start();
+    web = new WebView(this);
+    setContentView(web);
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setMediaPlaybackRequiresUserGesture(false);
+    s.setAllowFileAccess(false);
+    web.addJavascriptInterface(new Bridge(), "AndroidApp");
+    web.setWebViewClient(new WebViewClient() {
+      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+        Uri u = r.getUrl();
+        if (!HOST.equals(u.getHost())) return null;
+        String name = u.getPath().substring(1);
+        if (name.isEmpty()) name = "index.html";
+        String type = name.endsWith(".html") ? "text/html" : name.endsWith(".js") ? "text/javascript"
+            : name.endsWith(".json") ? "application/json" : "text/plain";
+        try {
+          File f = updated == null ? null : new File(updated, name);
+          InputStream in = f != null && !name.contains("/") && f.isFile() ? new FileInputStream(f) : getAssets().open(name);
+          return new WebResourceResponse(type, "utf-8", in);
+        }
+        catch (IOException e) { return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null); }
+      }
+      public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        if (HOST.equals(r.getUrl().getHost())) return false;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception ignored) {}
+        return true;
+      }
+    });
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public void onPermissionRequest(PermissionRequest r) {
+        if (!HOST.equals(r.getOrigin().getHost())) { r.deny(); return; }
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+          r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+        } else {
+          cameraRequest = r;
+          requestPermissions(new String[]{android.Manifest.permission.CAMERA}, 1);
+        }
+      }
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+        if (fileCallback != null) fileCallback.onReceiveValue(null);
+        fileCallback = cb;
+        photo = null;
+        try {
+          if (p.isCaptureEnabled() && checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            ContentValues c = new ContentValues();
+            c.put("_display_name", "paint-shelf-" + System.currentTimeMillis() + ".jpg");
+            c.put("mime_type", "image/jpeg");
+            photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c);
+            startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo), 2);
+          } else {
+            String[] accept = p.getAcceptTypes();
+            boolean image = accept.length > 0 && accept[0].startsWith("image/");
+            startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(image ? "image/*" : "*/*"), 2);
+          }
+        } catch (Exception e) { fileCallback = null; return false; }
+        return true;
+      }
+    });
+    web.loadUrl("https://" + HOST + "/index.html");
+  }
+
+  @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+    if (cameraRequest == null) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
+      cameraRequest.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+    else cameraRequest.deny();
+    cameraRequest = null;
+  }
+
+  @Override protected void onActivityResult(int code, int result, Intent data) {
+    if (code != 2 || fileCallback == null) return;
+    Uri uri = null;
+    if (result == RESULT_OK) uri = photo != null ? photo : (data != null ? data.getData() : null);
+    else if (photo != null) getContentResolver().delete(photo, null, null);
+    fileCallback.onReceiveValue(uri == null ? null : new Uri[]{uri});
+    fileCallback = null;
+  }
+
+  @Override public void onBackPressed() {
+    web.evaluateJavascript("(function(){var d=document.querySelector('dialog[open]');if(d){d.close();return 1}"
+        + "if(tab!=='shelf'){go('shelf');return 1}return 0})()", new ValueCallback<String>() {
+      @Override public void onReceiveValue(String r) { if (!"1".equals(r)) finish(); }
+    });
+  }
+
+  private class Bridge {
+    @JavascriptInterface public void save(String name, String text) {
+      String message;
+      try {
+        ContentValues c = new ContentValues();
+        c.put("_display_name", name);
+        c.put("mime_type", name.endsWith(".json") ? "application/json" : "text/csv");
+        Uri uri = getContentResolver().insert(Uri.parse("content://media/external/downloads"), c);
+        try (OutputStream out = getContentResolver().openOutputStream(uri)) { out.write(text.getBytes("UTF-8")); }
+        message = "Salvo em Downloads: " + name;
+      } catch (Exception e) { message = "Não foi possível salvar o arquivo."; }
+      final String m = message;
+      runOnUiThread(new Runnable() {
+        @Override public void run() { Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show(); }
+      });
+    }
+  }
+}
