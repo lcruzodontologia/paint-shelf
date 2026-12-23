@@ -99,6 +99,7 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .ring{position:relative}.ring[class*=fx-]::after{content:"";position:absolute;inset:-13px;border-radius:50%;-webkit-mask:radial-gradient(closest-side,#0000 40%,#000 43%);mask:radial-gradient(closest-side,#0000 40%,#000 43%)}
 .jar[class*=fx-]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--lvl,86%);border-radius:0 0 8px 8px;pointer-events:none}
 .jar.fx-neon{box-shadow:0 0 5px 1px var(--c),0 0 14px 3px var(--c)}.jar b{z-index:1}
+#f_finish{width:100%;min-height:46px;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--card)}#f_finish option{color:#000;background:#fff}
 label.size{display:grid;gap:4px;margin:10px 0;font-size:.85rem}
 label.size select{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886;background:transparent;color:inherit;min-height:44px}
 label.size option{color:#000;background:#fff}
@@ -178,6 +179,10 @@ label.size option{color:#000;background:#fff}
       <label>Linha ou tipo<input id="f_range" maxlength="80"></label>
       <label>Cor<input type="color" id="f_color" value="#2f3fbf"></label>
       <label>Quantidade<input type="number" id="f_qty" min="0" max="999" value="1" inputmode="numeric"></label>
+    </div>
+    <div class="two">
+      <label>Código do catálogo<input id="f_sku" maxlength="30" placeholder="ex.: 517" autocomplete="off"></label>
+      <label>Acabamento<select id="f_finish"><option value="">Automático</option><option value="matte">Fosca</option><option value="gloss">Brilhante</option><option value="metal">Metálica</option><option value="neon">Neon</option><option value="none">Sem efeito</option></select></label>
     </div>
     <label>Tamanho do pote<input id="f_size" list="sizelist" maxlength="20" placeholder="ex.: 60 ml"></label><datalist id="sizelist"></datalist>
     <label>Código de barras<input id="f_code" inputmode="numeric" maxlength="40"></label>
@@ -315,6 +320,7 @@ async function init(){
 const titles={shelf:['Minha estante','Buscar nas suas tintas'],find:['Adicionar tinta','Nome, marca ou código'],recipes:['Receitas','Buscar receitas'],stats:['Resumo',''],colors:['Cores','']};
 const FIN={neon:'neon',metal:'metálica',matte:'fosca',gloss:'brilhante'};
 function finish(r){
+  if(r.finish)return r.finish==='none'?'':r.finish;
   const range=r.range||'',all=range+' '+(r.name||'');
   if(/neon|fluo/i.test(all))return'neon';
   if(/met[aá]l|cromad|chrome|perol|pearl|glitter|cintilante|liquid gold/i.test(all))return'metal';
@@ -519,7 +525,7 @@ function openDetail(p){if($('mixer').open)$('mixer').close();$('detail').dataset
 function drawDetail(){
   if(openId){const p=paints.find(x=>x.id===openId);if(!p)return $('detail').close();current=p}
   const p=current,d=$('detail'),mine=openId?p:p.size?sized(p,p.size):owned(p);if(mine&&!openId){current=mine;openId=mine.id;return drawDetail()}
-  const parts=[el('button',{className:'x',type:'button','aria-label':'Fechar',onclick:()=>d.close()},'×'),el('div',{className:'hero'},jar({...p,qty:mine?mine.qty:1,low:mine?mine.low:false}),el('div',{},el('h2',{},p.name),el('div',{className:'sub'},[p.brand,rl(p.range),p.sku,mine&&p.size].filter(Boolean).join(' · '))))];
+  const parts=[el('button',{className:'x',type:'button','aria-label':'Fechar',onclick:()=>d.close()},'×'),el('div',{className:'hero'},jar({...p,qty:mine?mine.qty:1,low:mine?mine.low:false}),el('div',{},el('h2',{},p.name),el('div',{className:'sub'},[p.brand,rl(p.range),p.sku&&'cód. '+p.sku,mine&&p.size,FIN[finish(p)]].filter(Boolean).join(' · '))))];
   if(mine){
     const set=n=>save(mine.id,{...mine,qty:Math.max(0,n)});
     const all=paints.filter(x=>same(x,mine)).sort((a,b)=>bySize(a.size,b.size)),used=new Set(all.map(x=>x.size)),free=SIZES.filter(v=>!used.has(v));
@@ -531,7 +537,7 @@ function drawDetail(){
     if(pendingCode)parts.push(el('button',{className:'link',type:'button',onclick:async()=>{const code=pendingCode;pendingCode='';if(await save(mine.id,{...mine,code}))drawDetail()}},'Ligar o código '+pendingCode+' a este pote'));
     parts.push(el('div',{className:'step'},el('button',{'aria-label':'Menos uma',onclick:()=>set(mine.qty-1)},'−'),el('b',{},String(mine.qty)),el('button',{'aria-label':'Mais uma',onclick:()=>set(mine.qty+1)},'+'),el('button',{'aria-pressed':String(!!mine.low),onclick:()=>save(mine.id,{...mine,low:!mine.low})},'Acabando')),
       el('div',{className:'row'},el('button',{onclick:()=>{d.close();openEditor(mine)}},'Editar')),
-      pick('Tenho também em outro tamanho','Adicionar tamanho',free,async size=>{const id=uid('p'),rec={name:mine.name,brand:mine.brand,range:mine.range,color:mine.color,sku:mine.sku||'',size,qty:1,code:pendingCode,notes:''};if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}}),el('button',{className:'link',onclick:e=>{if(e.target.textContent==='Remover da estante'){e.target.textContent='Toque de novo para remover';return}d.close();save(mine.id,null)}},'Remover da estante'));
+      pick('Tenho também em outro tamanho','Adicionar tamanho',free,async size=>{const id=uid('p'),rec={name:mine.name,brand:mine.brand,range:mine.range,color:mine.color,sku:mine.sku||'',finish:mine.finish||'',size,qty:1,code:pendingCode,notes:''};if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}}),el('button',{className:'link',onclick:e=>{if(e.target.textContent==='Remover da estante'){e.target.textContent='Toque de novo para remover';return}d.close();save(mine.id,null)}},'Remover da estante'));
   }else{
     const have=paints.filter(x=>same(x,p)&&x.size).map(x=>x.size),sel=el('select',{},el('option',{value:''},'Não informar'),...SIZES.map(v=>el('option',{value:v},v)));sel.value=p.size||'';
     parts.push(el('label',{className:'size'},'Tamanho do pote',sel));
@@ -560,7 +566,7 @@ function openRecipe(s,draft){
   const chosen=el('div',{className:'rows'}),msg=el('p',{className:'msg',role:'status'});
   const pick=el('div',{className:'rows'});
   const find=el('input',{id:'r_find',type:'search',placeholder:'Nome ou marca'});
-  const use=p=>{items.push({name:p.name,brand:p.brand||'',range:p.range||'',color:p.color||'',sku:p.sku||''});draw()};
+  const use=p=>{items.push({name:p.name,brand:p.brand||'',range:p.range||'',color:p.color||'',sku:p.sku||'',finish:p.finish||''});draw()};
   const draw=()=>{
     chosen.replaceChildren(...items.map((r,i)=>line(r,'toque para tirar',()=>{items.splice(i,1);draw()})));
     const words=fold(find.value.trim()).split(/\s+/).filter(Boolean),hit=p=>words.every(w=>fold([p.name,p.brand,p.range,p.sku].join(' ')).includes(w)),free=p=>!items.some(r=>same(r,p));
@@ -580,14 +586,21 @@ function openRecipe(s,draft){
 function openEditor(p,code){
   if(!ready)return;editing=p;const v=p||{};
   $('etitle').textContent=p?'Editar tinta':'Sua própria tinta';
-  $('f_name').value=v.name||'';$('f_brand').value=v.brand||'';$('f_range').value=v.range||'';$('f_color').value=v.color||'#2f3fbf';$('f_qty').value=v.qty??1;$('f_size').value=v.size||'';$('sizelist').replaceChildren(...SIZES.map(v=>el('option',{value:v})));$('f_code').value=v.code||code||pendingCode;$('f_notes').value=v.notes||'';$('emsg').textContent='';
+  $('f_name').value=v.name||'';$('f_brand').value=v.brand||'';$('f_range').value=v.range||'';$('f_color').value=v.color||'#2f3fbf';$('f_qty').value=v.qty??1;$('f_sku').value=v.sku||'';$('f_finish').value=v.finish||'';$('f_size').value=v.size||'';$('sizelist').replaceChildren(...SIZES.map(v=>el('option',{value:v})));$('f_code').value=v.code||code||pendingCode;$('f_notes').value=v.notes||'';$('emsg').textContent='';
   $('editor').showModal();
 }
 $('form').onsubmit=async e=>{
   e.preventDefault();
-  const data={...(editing||{}),name:$('f_name').value.trim(),brand:$('f_brand').value.trim(),range:$('f_range').value.trim(),color:editing&&!editing.color&&$('f_color').value==='#2f3fbf'?'':$('f_color').value,qty:Math.max(0,parseInt($('f_qty').value,10)||0),code:norm($('f_code').value),size:$('f_size').value.trim().replace(/^(\d+)\s*(ml)?$/i,'$1 ml'),notes:$('f_notes').value.trim()};
+  const data={...(editing||{}),name:$('f_name').value.trim(),brand:$('f_brand').value.trim(),range:$('f_range').value.trim(),color:editing&&!editing.color&&$('f_color').value==='#2f3fbf'?'':$('f_color').value,qty:Math.max(0,parseInt($('f_qty').value,10)||0),code:norm($('f_code').value),size:$('f_size').value.trim().replace(/^(\d+)\s*(ml)?$/i,'$1 ml'),notes:$('f_notes').value.trim(),sku:$('f_sku').value.trim(),finish:$('f_finish').value};
   if(!data.name)return $('emsg').textContent='Dê um nome à tinta.';
-  if(await save(editing?editing.id:uid('p'),data)){pendingCode='';$('editor').close();render()}else $('emsg').textContent='Não foi possível salvar. Tente de novo.';
+  const pots=editing?paints.filter(x=>x.id!==editing.id&&same(x,editing)):[];
+  if(await save(editing?editing.id:uid('p'),data)){for(const x of pots)await save(x.id,{...x,name:data.name,brand:data.brand,range:data.range,color:data.color,sku:data.sku,finish:data.finish});pendingCode='';$('editor').close();render()}else $('emsg').textContent='Não foi possível salvar. Tente de novo.';
+};
+$('f_sku').onchange=()=>{
+  const c=fold($('f_sku').value.trim());if(editing||!c||$('f_name').value.trim())return;
+  const brand=fold($('f_brand').value.trim()),hits=db.filter(r=>fold(r.sku||'')===c&&(!brand||fold(r.brand)===brand));
+  if(!hits.length||new Set(hits.map(pkey)).size>1)return $('emsg').textContent=hits.length?'Esse código existe em mais de uma linha. Preencha o nome.':'';
+  const r=hits[0];$('f_name').value=r.name;$('f_brand').value=r.brand;$('f_range').value=r.range||'';if(r.color)$('f_color').value=r.color;$('emsg').textContent='Preenchido pelo catálogo.';
 };
 $('cancel').onclick=()=>$('editor').close();
 
@@ -681,7 +694,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)sto
 /* export and restore */
 async function exportData(kind){
   const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
-  const data=kind==='json'?JSON.stringify(docs):'\ufeff'+[['Nome','Marca','Linha','Cor','Quantidade','Acabando','Código de barras','Observações','Tamanho'],...paints.map(p=>[p.name,p.brand,p.range,p.color,p.qty,p.low?'sim':'',p.code,p.notes,p.size])].map(r=>r.map(cell).join(',')).join('\n');
+  const data=kind==='json'?JSON.stringify(docs):'\ufeff'+[['Nome','Marca','Linha','Cor','Quantidade','Acabando','Código de barras','Observações','Tamanho','Código do catálogo','Acabamento'],...paints.map(p=>[p.name,p.brand,p.range,p.color,p.qty,p.low?'sim':'',p.code,p.notes,p.size,p.sku,p.finish==='none'?'sem efeito':FIN[p.finish]||''])].map(r=>r.map(cell).join(',')).join('\n');
   try{await dl.save({filename:kind==='json'?'paint-shelf-backup.json':'paints.csv',data})}catch(e){}
 }
 function csvRows(t){
@@ -696,7 +709,7 @@ function csvRows(t){
 async function importCsv(text){
   const[head,...rows]=csvRows(text),h=(head||[]).map(x=>fold(x.trim()));
   const at=(...n)=>h.findIndex(x=>n.includes(x));
-  const col_={name:at('nome','name','paint','paint name','tinta'),brand:at('marca','brand','manufacturer'),range:at('linha','range','line'),color:at('cor','color','hex'),qty:at('quantidade','quantity','qty'),low:at('acabando','running low'),code:at('codigo de barras','barcode','ean','upc'),notes:at('observacoes','notes'),size:at('tamanho','size')};
+  const col_={name:at('nome','name','paint','paint name','tinta'),brand:at('marca','brand','manufacturer'),range:at('linha','range','line'),color:at('cor','color','hex'),qty:at('quantidade','quantity','qty'),low:at('acabando','running low'),code:at('codigo de barras','barcode','ean','upc'),notes:at('observacoes','notes'),size:at('tamanho','size'),sku:at('codigo do catalogo','referencia','sku'),finish:at('acabamento','finish')};
   if(col_.name<0)throw 0;
   const idx=new Map();for(const r of db){const k=fold(r.brand+'|'+r.name);idx.has(k)?idx.get(k).push(r):idx.set(k,[r])}
   let n=0,had=0;const added=[];
@@ -704,7 +717,7 @@ async function importCsv(text){
     const g=k=>col_[k]<0?'':(row[col_[k]]||'').trim().replace(/^'(?=[=+\-@])/,'');
     if(!g('name'))continue;
     const m=idx.get(fold(g('brand')+'|'+g('name')))||[],r=m.find(x=>fold(x.range||'')===fold(g('range')))||m[0]||{};
-    const rec={name:r.name||g('name'),brand:r.brand||g('brand'),range:g('range')||r.range||'',color:/^#[0-9a-f]{6}$/i.test(g('color'))?g('color'):r.color||'',sku:r.sku||'',qty:g('qty')===''?1:Math.max(0,parseInt(g('qty'),10)||0),low:!!g('low'),code:norm(g('code')),notes:g('notes'),size:g('size')};
+    const rec={name:r.name||g('name'),brand:r.brand||g('brand'),range:g('range')||r.range||'',color:/^#[0-9a-f]{6}$/i.test(g('color'))?g('color'):r.color||'',sku:g('sku')||r.sku||'',finish:Object.keys(FIN).find(k=>fold(FIN[k])===fold(g('finish')))||(fold(g('finish'))==='sem efeito'?'none':''),qty:g('qty')===''?1:Math.max(0,parseInt(g('qty'),10)||0),low:!!g('low'),code:norm(g('code')),notes:g('notes'),size:g('size')};
     if([...paints,...added].some(x=>same(x,rec)&&(x.size||'')===rec.size||(!g('range')&&!rec.size&&x.brand===rec.brand&&fold(x.name)===fold(rec.name)))){had++;continue}
     if(await save(uid('p'),rec)){added.push(rec);n++}
   }
