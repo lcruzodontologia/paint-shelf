@@ -217,7 +217,7 @@ const lowN=p=>Math.max(0,Math.min(p.qty,p.low===true?1:+p.low||0));
 const low=p=>p.qty<=0||lowN(p)>0;
 const same=(p,r)=>p.brand===r.brand&&p.name===r.name&&(p.range||'')===(r.range||'');
 const owned=r=>paints.find(p=>same(p,r)&&p.qty>0)||paints.find(p=>same(p,r));
-const SIZES=['15 ml','17 ml','18 ml','20 ml','30 ml','37 ml','60 ml','100 ml','120 ml','250 ml','500 ml'];
+const SIZES=['15 ml','17 ml','18 ml','20 ml','30 ml','37 ml','40 g','60 ml','100 ml','120 ml','250 ml','500 ml'];
 const sized=(r,size)=>paints.find(p=>same(p,r)&&p.size===size)||paints.find(p=>same(p,r)&&!p.size);
 const bySize=(a,b)=>(parseFloat(a)||0)-(parseFloat(b)||0);
 
@@ -237,7 +237,7 @@ function de(A,B){
   const SL=1+.015*(Lm-50)**2/Math.sqrt(20+(Lm-50)**2),SC=1+.045*C,SH=1+.015*C*T,RT=-2*Math.sqrt(p7(C)/(p7(C)+k7))*Math.sin(60*D*Math.exp(-(((h-275)/25)**2)));
   return Math.sqrt((dL/SL)**2+(dC/SC)**2+(dH/SH)**2+RT*(dC/SC)*(dH/SH));
 }
-function nearest(color,list,n,skip){const a=lab(color);return list.filter(r=>r.color&&!['Modeling dough','Oil pastels'].includes(r.range)&&(!skip||!same(r,skip))).map(r=>{const b=r.labOf===r.color?r.lab:(r.labOf=r.color,r.lab=lab(r.color));return[de(a,b),r]}).sort((x,y)=>x[0]-y[0]).slice(0,n)}
+function nearest(color,list,n,skip){const a=lab(color);return list.filter(r=>r.color&&!['Modeling dough','Oil pastels'].includes(r.range)&&!/\(pó\)/.test(r.range||'')&&(!skip||!same(r,skip))).map(r=>{const b=r.labOf===r.color?r.lab:(r.labOf=r.color,r.lab=lab(r.color));return[de(a,b),r]}).sort((x,y)=>x[0]-y[0]).slice(0,n)}
 const CLOSE=10,closeness=d=>d<2?'quase idêntica':d<5?'muito próxima':d<CLOSE?'parecida':'distante';
 const FAMS=['Reds','Oranges','Yellows','Greens','Blues','Purples','Pinks','Browns','Whites','Greys','Blacks','Supplies'];
 const light=c=>c?lab(c)[0]:0;
@@ -313,7 +313,7 @@ function accountBox(){
 }
 async function init(){
   render();
-  fetch('paints.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>{db=a.map(([brand,name,range,color,sku,ean])=>{const sizes={},code=ean&&ean.split(' ').map(x=>{const[c,ml]=x.split(':');if(ml)sizes[c]=ml+' ml';return c}).join(' ');return{brand,name,range,color,sku,code,sizes}});dbState='ok';render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}).catch(()=>{dbState='failed';render()});
+  fetch('paints.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(a=>{db=a.map(([brand,name,range,color,sku,ean])=>{const sizes={},code=ean&&ean.split(' ').map(x=>{const[c,ml]=x.split(':');if(ml)sizes[c]=ml.endsWith('g')?ml.slice(0,-1)+' g':ml+' ml';return c}).join(' ');return{brand,name,range,color,sku,code,sizes}});dbState='ok';render();if($('detail').open&&$('detail').dataset.mode==='paint')drawDetail()}).catch(()=>{dbState='failed';render()});
   try{
     window.claude?.use('downloads').then(d=>{dl=d;render()});
     const d=await window.claude?.use('db'),u=await window.claude?.use('user');
