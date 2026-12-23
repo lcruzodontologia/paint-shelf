@@ -170,7 +170,6 @@ label.size option{color:#000;background:#fff}
     <div class="row"><button class="pri" type="button" id="msavebtn">Salvar mistura</button></div>
   </div>
   <button class="link" type="button" id="mdel" hidden>Excluir mistura</button>
-  <div id="msug"></div>
   <h3>Adicionar tinta</h3>
   <input type="search" id="mfind" placeholder="Nome ou marca" aria-label="Buscar tinta para misturar">
   <div id="mpick" class="rows" style="margin-top:8px"></div>
@@ -489,9 +488,9 @@ const isMix=s=>s.mix??(s.items.length>0&&s.items.every(r=>r.parts));
 const mixText=items=>items.map(r=>partsText(r.parts)+' de '+r.name).join(' + ');
 function drawMixes(view,q){
   view.append(el('div',{className:'row'},el('button',{className:'pri',type:'button',onclick:()=>openMixer(null)},'Nova mistura')));
-  const list=sets.filter(s=>isMix(s)&&fold([s.name,...s.items.map(r=>r.name)].join(' ')).includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
-  if(!list.length)return view.append(el('h3',{}),el('div',{className:'grid'},empty(q?'Nenhuma mistura encontrada.':'Suas misturas salvas aparecem aqui.')));
-  view.append(el('h3',{},'Suas misturas',el('span',{},String(list.length))),el('div',{className:'rows'},...list.map(s=>{
+  const list=allMixes().filter(s=>fold([s.name,...s.items.map(r=>r.name)].join(' ')).includes(q));
+  if(!list.length)return view.append(el('h3',{}),el('div',{className:'grid'},empty(q?'Nenhuma mistura encontrada.':'Toque em Nova mistura para salvar a sua.')));
+  view.append(el('h3',{},'Misturas salvas',el('span',{},'números são partes')),el('div',{className:'rows'},...list.map(s=>{
     const miss=s.items.filter(r=>!((owned(r)||{}).qty>0)).length,c=mixColor(s.items);
     return el('button',{className:'line',type:'button',onclick:()=>openMixer(s)},el('span',{className:'sw',sw:c}),el('span',{},s.name,el('small',{},s.items.map(r=>(r.parts||1)+' '+r.name).join(' + '))),miss?el('small',{},miss===1?'falta 1':'faltam '+miss):null)})));
 }
@@ -508,16 +507,15 @@ function basePaint(name){
   const mine=paints.find(p=>p.qty>0&&p.color&&fold(p.name)===fold(name));if(mine)return mine;
   for(const range of ['Acrílica Brilhante','PVA Fosca','Tecido Fosca']){const r=db.find(x=>x.brand==='Acrilex'&&x.range===range&&x.name===name&&x.color);if(r)return r}
 }
-function drawSug(){
-  if(mix.length)return $('msug').replaceChildren(el('button',{className:'link',type:'button',onclick:()=>{mix=[];drawMix()}},'Limpar e ver sugestões'));
-  const rows=[];
-  for(const[title,recipe]of SUG){
-    const items=recipe.map(([name,parts])=>{const p=basePaint(name);return p&&{name:p.name,brand:p.brand||'',range:p.range||'',color:p.color,sku:p.sku||'',parts}});
-    if(items.some(x=>!x))continue;
-    const have=items.filter(r=>(owned(r)||{}).qty>0).length;
-    rows.push(el('button',{className:'line',type:'button',onclick:()=>{mix=items;drawMix();$('mixer').scrollTop=0}},el('span',{className:'sw',sw:mixColor(items)}),el('span',{},title,el('small',{},items.map(r=>r.parts+' '+r.name).join(' + '))),have===items.length?el('small',{},'você tem tudo'):null));
-  }
-  $('msug').replaceChildren(...(rows.length?[el('h3',{},'Sugestões',el('span',{},'números são partes')),el('div',{className:'rows'},...rows)]:[]));
+/* the ready-made mixes behave like saved ones; editing or deleting one stores a record under its id */
+function allMixes(){
+  const mine=sets.filter(isMix),taken=new Set(mine.map(s=>s.id)),ready_=[];
+  SUG.forEach(([name,recipe],i)=>{
+    const id='sug-'+i;if(taken.has(id))return;
+    const items=recipe.map(([n,parts])=>{const p=basePaint(n);return p&&{name:p.name,brand:p.brand||'',range:p.range||'',color:p.color,sku:p.sku||'',parts}});
+    if(!items.some(x=>!x))ready_.push({id,name,notes:'',items});
+  });
+  return[...mine.filter(s=>!s.hidden).sort((a,b)=>a.name.localeCompare(b.name)),...ready_];
 }
 function drawMix(){
   const c=mixColor(mix),total=mix.reduce((t,r)=>t+r.parts,0),out=[];
@@ -534,7 +532,7 @@ function drawMix(){
   $('mparts').replaceChildren(...mix.map(r=>el('div',{className:'mixrow'},fx(el('span',{className:'sw',sw:r.color}),r),el('span',{},r.name,el('small',{},r.brand+(mix.length>1?' · '+Math.round(r.parts/total*100)+'%':''))),
     el('button',{type:'button','aria-label':'Menos '+r.name,onclick:()=>step(r,-1)},'−'),el('b',{},String(r.parts)),el('button',{type:'button','aria-label':'Mais '+r.name,onclick:()=>step(r,1)},'+'))));
   $('msave').hidden=mix.length<2;$('mdel').hidden=!mixDoc;$('mdel').textContent='Excluir mistura';
-  drawSug();drawPick();
+  drawPick();
 }
 function openMixer(doc){
   if(!ready)return;mixDoc=doc||null;mix=doc?doc.items.map(r=>({...r,parts:r.parts||1})):[];
@@ -547,7 +545,7 @@ async function saveMix(){
   else $('mmsg').textContent='Não foi possível salvar. Tente de novo.';
 }
 $('msavebtn').onclick=saveMix;
-$('mdel').onclick=async e=>{if(e.target.textContent!=='Toque de novo para excluir'){e.target.textContent='Toque de novo para excluir';return}if(await save(mixDoc.id,null)){$('mixer').close();render()}};
+$('mdel').onclick=async e=>{if(e.target.textContent!=='Toque de novo para excluir'){e.target.textContent='Toque de novo para excluir';return}if(await save(mixDoc.id,mixDoc.id.startsWith('sug-')?{kind:'set',mix:true,hidden:true,name:mixDoc.name,items:[]}:null)){$('mixer').close();render()}};
 $('mclose').onclick=()=>$('mixer').close();$('mfind').oninput=drawPick;
 
 /* paint detail */
