@@ -548,8 +548,8 @@ $('mdel').onclick=async e=>{if(e.target.textContent!=='Toque de novo para exclui
 $('mclose').onclick=()=>$('mixer').close();$('mfind').oninput=drawPick;
 
 /* paint detail */
-let current=null;
-function openDetail(p){if($('mixer').open)$('mixer').close();$('detail').dataset.mode='paint';current=p;openId=p.id||null;drawDetail();if(!$('detail').open)$('detail').showModal()}
+let current=null,justAdded=false;
+function openDetail(p){if($('mixer').open)$('mixer').close();$('detail').dataset.mode='paint';justAdded=false;current=p;openId=p.id||null;drawDetail();if(!$('detail').open)$('detail').showModal()}
 function drawDetail(){
   if(openId){const p=paints.find(x=>x.id===openId);if(!p)return $('detail').close();current=p}
   const p=current,d=$('detail'),mine=openId?p:p.size?sized(p,p.size):owned(p);if(mine&&!openId){current=mine;openId=mine.id;return drawDetail()}
@@ -571,17 +571,18 @@ function drawDetail(){
     parts.push(el('label',{className:'size'},'Tamanho do pote',sel));
     if(have.length)parts.push(el('p',{className:'sub'},'Você já tem em '+have.join(', ')+'.'));
     const add=async qty=>{const id=uid('p'),size=sel.value;const rec={name:p.name,brand:p.brand,range:p.range,color:p.color,sku:p.sku||'',size,qty,code:pendingCode||(p.code&&!p.code.includes(' ')?p.code:''),notes:''};
-      const same_=size&&paints.find(x=>same(x,p)&&x.size===size);if(same_){openId=same_.id;return drawDetail()}
-      if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}};
+      const same_=size&&paints.find(x=>same(x,p)&&x.size===size);if(same_){justAdded=true;openId=same_.id;return drawDetail()}
+      justAdded=true;if(await save(id,rec)){pendingCode='';openId=id;current={...rec,id};drawDetail();render()}};
     parts.push(el('div',{className:'row'},el('button',{className:'pri',onclick:()=>add(1)},'Eu tenho'),el('button',{onclick:()=>add(0)},'Lista de desejos')));
   }
+  const similar=mine&&!justAdded;
   const section=(title,list,none)=>{if(!list.length)return parts.push(el('h3',{},title),el('p',{className:'sub'},none));const rows=el('div',{className:'rows'},...list.map(([dist,r])=>line(r,closeness(dist)))),rest=[...rows.children].slice(3);parts.push(el('h3',{},title),rows);for(const x of rest)x.hidden=true;if(rest.length)parts.push(el('button',{className:'link',type:'button',onclick:e=>{for(const x of rest)x.hidden=false;e.target.remove()}},'Ver mais '+rest.length))};
-  if(p.color&&paints.some(x=>x.color&&!same(x,p)))section('Parecidas na sua estante',nearest(p.color,paints,3,p).filter(([d])=>d<CLOSE),'Nada parecido na sua estante.');
-  if(db.length&&p.color){
+  if(similar&&p.color&&paints.some(x=>x.color&&!same(x,p)))section('Parecidas na sua estante',nearest(p.color,paints,3,p).filter(([d])=>d<CLOSE),'Nada parecido na sua estante.');
+  if(similar&&db.length&&p.color){
     const seen=new Set([p.brand]);const per=nearest(p.color,db,400,p).filter(([dist,r])=>dist<CLOSE&&!seen.has(r.brand)&&seen.add(r.brand)).slice(0,6);
     section('Parecidas em outras marcas',per,'Nada parecido em outras marcas.');
   }
-  if(p.color)parts.push(el('div',{className:'row'},el('button',{onclick:()=>openTools(p.color)},'Harmonias e ferramentas de cor')));
+  if(similar&&p.color)parts.push(el('div',{className:'row'},el('button',{onclick:()=>openTools(p.color)},'Harmonias e ferramentas de cor')));
   if(mine)parts.push(el('div',{className:'row'},el('button',{onclick:()=>openTools(mine.color,mine.id)},'Usar a cor da minha amostra')),mine.sample?el('p',{className:'sub'},'Esta cor veio da sua amostra.'):'');
   d.replaceChildren(...parts);
 }
