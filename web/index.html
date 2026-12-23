@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Paint shelf</title>
-<meta name="claude:search" content="A paint inventory app for miniature and model painters on a phone. Search about ten thousand hobby paints or scan a barcode to add them, find close colors across brands, save recipes, keep a wish list and see stats with a color wheel.">
+<meta name="claude:search" content="A paint inventory app for miniature and model painters on a phone. Search about ten thousand hobby paints or scan a barcode to add them, find close colors across brands, save mixes and projects, keep a wish list and see stats with a color wheel.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
 <style>
 /* neutral grey chrome so paint colors read true; signature: each paint is a jar on a shelf, its level showing stock */
@@ -127,7 +127,7 @@ label.size option{color:#000;background:#fff}
 <nav class="tabs"><div>
   <button data-t="shelf" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v7H4zM14 4h6v7h-6zM3 14h18M5 14v6M19 14v6"/></svg>Estante</button><button type="button" id="colors" data-t="colors"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.500a2.800 2.800 0 0 1 4 0l1.500 1.500a2.800 2.800 0 0 1 0 4L17 12.500 11.500 7zM13 8.500L5 16.500V19h2.500l8-8"/></svg>Cores</button>
   <button id="scan" aria-haspopup="dialog"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar</button>
-  <button data-t="recipes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a1 1 0 0 1 1 1v17H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1zM5 18a2 2 0 0 1 2-2h11M9 8h5"/></svg>Receitas</button><button data-t="stats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg>Resumo</button>
+  <button data-t="recipes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h11a1 1 0 0 1 1 1v17H7a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1zM5 18a2 2 0 0 1 2-2h11M9 8h5"/></svg>Projetos</button><button data-t="stats"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20v-7M12 20V5M17 20v-10"/></svg>Resumo</button>
 </div></nav>
 
 <dialog id="addmenu" aria-label="Adicionar">
@@ -159,10 +159,17 @@ label.size option{color:#000;background:#fff}
 
 <dialog id="mixer" aria-label="Misturar cores">
   <button class="x" type="button" id="mclose" aria-label="Fechar">×</button>
-  <h2>Misturar cores</h2>
+  <h2 id="mtitle">Nova mistura</h2>
   <p class="sub">Escolha as tintas e quantas partes de cada uma.</p>
   <div id="mout"></div>
   <div id="mparts" class="rows"></div>
+  <div id="msave" hidden style="margin-top:12px">
+    <label>Nome da mistura<input id="mname" maxlength="80" placeholder="ex.: Verde musgo"></label>
+    <label>Observações<textarea id="mnotes" rows="2" maxlength="500"></textarea></label>
+    <p class="msg" id="mmsg" role="status"></p>
+    <div class="row"><button class="pri" type="button" id="msavebtn">Salvar mistura</button></div>
+  </div>
+  <button class="link" type="button" id="mdel" hidden>Excluir mistura</button>
   <div id="msug"></div>
   <h3>Adicionar tinta</h3>
   <input type="search" id="mfind" placeholder="Nome ou marca" aria-label="Buscar tinta para misturar">
@@ -203,7 +210,7 @@ const rl=r=>RL[r]||r;
 let openGroups=new Set();
 let docs=[],paints=[],sets=[],db=[],dbState='loading',col=null,dl=null,ready=false,stream=null,timer=null,session=0;
 const fold=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-let rangePick='',tab='shelf',filter='all',brandPick='',pendingCode='',openId=null,editing=null;
+let colorSub='find',mixDoc=null,rangePick='',tab='shelf',filter='all',brandPick='',pendingCode='',openId=null,editing=null;
 const uid=c=>c+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const norm=c=>{c=String(c||'').replace(/\s/g,'');return /^\d{12}$/.test(c)?'0'+c:c};
 const low=p=>p.qty<=0||p.low;
@@ -317,7 +324,7 @@ async function init(){
 }
 
 /* views */
-const titles={shelf:['Minha estante','Buscar nas suas tintas'],find:['Adicionar tinta','Nome, marca ou código'],recipes:['Receitas','Buscar receitas'],stats:['Resumo',''],colors:['Cores','']};
+const titles={shelf:['Minha estante','Buscar nas suas tintas'],find:['Adicionar tinta','Nome, marca ou código'],recipes:['Projetos','Buscar projetos'],stats:['Resumo',''],colors:['Cores','']};
 const FIN={neon:'neon',metal:'metálica',matte:'fosca',gloss:'brilhante'};
 function finish(r){
   if(r.finish)return r.finish==='none'?'':r.finish;
@@ -347,9 +354,13 @@ function wheel(list){
 
 function render(){
   const [title,ph]=titles[tab],q=fold($('q').value.trim()),view=$('view');
-  $('title').textContent=title;$('q').placeholder=ph;$('q').hidden=tab==='stats'||tab==='colors';$('tools').hidden=tab!=='colors';$('chips').replaceChildren();view.replaceChildren();
+  $('title').textContent=title;$('q').placeholder=ph;$('q').hidden=tab==='stats'||(tab==='colors'&&colorSub!=='mix');$('tools').hidden=tab!=='colors'||colorSub!=='find';if(tab==='colors'&&colorSub==='mix')$('q').placeholder='Buscar misturas';$('chips').replaceChildren();view.replaceChildren();
   const hit=p=>q.split(/\s+/).every(w=>fold([p.name,p.brand,p.range,p.code,p.sku].join(' ')).includes(w));
-  if(tab==='colors'){if(ready)drawTools()}
+  if(tab==='colors'){
+    chips([['find','Achar por cor'],['mix','Misturar cores']],colorSub,v=>{colorSub=v;$('q').value=''});
+    if(colorSub==='find'){if(ready)drawTools()}
+    else drawMixes(view,q);
+  }
   else if(tab==='shelf'){
     chips([['all','Por cor'],['brand','Por marca'],['wish','Desejos']],filter,v=>filter=v);
     if(filter==='wish'&&paints.some(low))view.append(el('div',{className:'row'},el('button',{onclick:e=>copyWish(e.target)},'Copiar lista de desejos')));
@@ -391,12 +402,12 @@ function render(){
     view.append(el('h3',{},groups.length+(groups.length===1?' resultado':' resultados'),groups.length>60?el('span',{},'mostrando 60, digite mais'):null),rows);
     own();
   }else if(tab==='recipes'){
-    view.append(el('div',{className:'row'},el('button',{className:'pri',onclick:()=>openRecipe(null)},'Nova receita'),el('button',{onclick:()=>openMixer()},'Misturar cores')));
-    const list=sets.filter(s=>fold(s.name).includes(q));
-    if(!list.length)view.append(el('h3',{}),el('div',{className:'grid'},empty('Uma receita guarda as tintas usadas numa peça, para você repetir depois.')));
+    view.append(el('div',{className:'row'},el('button',{className:'pri',onclick:()=>openRecipe(null)},'Novo projeto')));
+    const list=sets.filter(s=>!isMix(s)&&fold(s.name).includes(q));
+    if(!list.length)view.append(el('h3',{}),el('div',{className:'grid'},empty(q?'Nenhum projeto com esse nome.':'Um projeto registra as cores usadas numa peça, para você consultar depois.')));
     for(const s of list){
       const miss=s.items.filter(r=>!((owned(r)||{}).qty>0)),add=miss.filter(r=>!owned(r));
-      view.append(el('h3',{},s.name,el('button',{onclick:()=>openRecipe(s)},'Editar')),s.notes?el('p',{className:'sub'},s.notes):'',el('p',{className:'sub'},miss.length?'Faltam '+miss.length+' de '+s.items.length:'Você tem todas'),s.items.some(r=>r.parts)&&mixColor(s.items)?el('button',{className:'line',type:'button',style:'margin-bottom:8px',onclick:()=>openMixer(s.items)},el('span',{className:'sw',sw:mixColor(s.items)}),el('span',{},'Cor da mistura',el('small',{},'toque para ajustar as partes'))):'',
+      view.append(el('h3',{},s.name,el('button',{onclick:()=>openRecipe(s)},'Editar')),s.notes?el('p',{className:'sub'},s.notes):'',el('p',{className:'sub'},miss.length?'Faltam '+miss.length+' de '+s.items.length:'Você tem todas'),
         el('div',{className:'rows'},...s.items.map(r=>line(r,[r.parts?partsText(r.parts):'',(owned(r)||{}).qty>0?'':'falta'].filter(Boolean).join(', ')))),
         add.length&&ready?el('div',{className:'row'},el('button',{onclick:async e=>{e.target.disabled=true;for(const r of add)await save(uid('p'),{name:r.name,brand:r.brand,range:r.range,color:r.color,sku:r.sku||'',qty:0,code:'',notes:''});render()}},'Pôr o que falta nos desejos')):'');
     }
@@ -422,10 +433,11 @@ function stats(view){
   const tile=(v,t)=>el('div',{},el('b',{},String(v)),t),card=(title,...kids)=>view.append(el('section',{className:'card'},el('h3',{},title),...kids));
   const bars=(title,entries)=>{const max=Math.max(...entries.map(e=>e[1]),1);card(title,...entries.map(([k,v])=>el('div',{className:'barrow'},el('span',{},k),el('span',{},el('i',{style:'width:'+v/max*100+'%'})),el('span',{},String(v)))))};
   const count=key=>{const c={};for(const p of have){const k=key(p);c[k]=(c[k]||0)+n(p)}return Object.entries(c).sort((a,b)=>b[1]-a[1])};
-  view.append(el('div',{className:'tiles'},tile(total,total===1?'pote':'potes'),tile(brands.size,brands.size===1?'marca':'marcas'),tile(hues.size,hues.size===1?'cor diferente':'cores diferentes'),tile(wish,'nos desejos ou acabando'),tile(sets.length,sets.length===1?'receita':'receitas')));
-  const uses=new Map();for(const r of sets.flatMap(x=>x.items)){const k=r.brand+'|'+r.name+'|'+(r.range||''),u=uses.get(k)||[r,0];u[1]++;uses.set(k,u)}
+  const projects=sets.filter(s=>!isMix(s));
+  view.append(el('div',{className:'tiles'},tile(total,total===1?'pote':'potes'),tile(brands.size,brands.size===1?'marca':'marcas'),tile(hues.size,hues.size===1?'cor diferente':'cores diferentes'),tile(wish,'nos desejos ou acabando'),tile(projects.length,projects.length===1?'projeto':'projetos')));
+  const uses=new Map();for(const r of projects.flatMap(x=>x.items)){const k=r.brand+'|'+r.name+'|'+(r.range||''),u=uses.get(k)||[r,0];u[1]++;uses.set(k,u)}
   const top=[...uses.values()].sort((a,b)=>b[1]-a[1]).slice(0,3);
-  if(top.length)card('Mais usadas nas receitas',el('div',{className:'rows'},...top.map(([r,v])=>line(r,v+(v===1?' uso':' usos')))));
+  if(top.length)card('Mais usadas nos projetos',el('div',{className:'rows'},...top.map(([r,v])=>line(r,v+(v===1?' uso':' usos')))));
   const colored=have.filter(p=>p.color);
   if(!have.length)card('Gráficos da sua coleção',el('p',{className:'sub'},'Ainda não há tintas na estante, por isso os gráficos estão vazios. Toque em Adicionar, aqui embaixo.'));
   const fam=Object.fromEntries(count(p=>family(p.color)));
@@ -472,6 +484,17 @@ window.onUpdate=status=>{
 
 /* mixer */
 let mix=[];
+/* mixes saved before they had their own flag were recipes where every paint has parts */
+const isMix=s=>s.mix??(s.items.length>0&&s.items.every(r=>r.parts));
+const mixText=items=>items.map(r=>partsText(r.parts)+' de '+r.name).join(' + ');
+function drawMixes(view,q){
+  view.append(el('div',{className:'row'},el('button',{className:'pri',type:'button',onclick:()=>openMixer(null)},'Nova mistura')));
+  const list=sets.filter(s=>isMix(s)&&fold([s.name,...s.items.map(r=>r.name)].join(' ')).includes(q)).sort((a,b)=>a.name.localeCompare(b.name));
+  if(!list.length)return view.append(el('h3',{}),el('div',{className:'grid'},empty(q?'Nenhuma mistura encontrada.':'Suas misturas salvas aparecem aqui.')));
+  view.append(el('h3',{},'Suas misturas',el('span',{},String(list.length))),el('div',{className:'rows'},...list.map(s=>{
+    const miss=s.items.filter(r=>!((owned(r)||{}).qty>0)).length,c=mixColor(s.items);
+    return el('button',{className:'line',type:'button',onclick:()=>openMixer(s)},el('span',{className:'sw',sw:c}),el('span',{},s.name,el('small',{},s.items.map(r=>(r.parts||1)+' '+r.name).join(' + '))),miss?el('small',{},miss===1?'falta 1':'faltam '+miss):null)})));
+}
 const mixColor=list=>{const l=list.filter(r=>r.color&&r.parts>0);return l.length&&window.spectral?spectral.mix(...l.map(r=>{const c=new spectral.Color(r.color);if(light(r.color)<15)c.tintingStrength=6;return[c,r.parts]})).toString().slice(0,7).toLowerCase():''};
 const partsText=n=>n+(n===1?' parte':' partes');
 function drawPick(){
@@ -503,20 +526,28 @@ function drawMix(){
   else{
     const near=[...nearest(c,paints.filter(p=>p.qty>0),1),...nearest(c,db,2)].filter(([d])=>d<CLOSE);
     out.push(el('div',{className:'mixsw',role:'img','aria-label':'Cor da mistura',style:'background:'+c}),el('p',{className:'sub'},'Cor aproximada. Faça um teste antes de pintar a peça.'),
-      el('div',{className:'row'},el('button',{type:'button',onclick:()=>openTools(c)},'Ver tintas dessa cor'),el('button',{type:'button',className:'pri',onclick:saveMix},'Salvar como receita')),
+      el('div',{className:'row'},el('button',{type:'button',onclick:()=>openTools(c)},'Ver tintas dessa cor')),
       el('h3',{},'Tinta pronta parecida'),near.length?el('div',{className:'rows'},...near.map(([d,r])=>line(r,closeness(d),()=>{$('mixer').close();openDetail(owned(r)||r)}))):el('p',{className:'sub'},'Nenhuma tinta pronta parecida.'),el('h3',{},'Proporção'));
   }
   $('mout').replaceChildren(...out);
   const step=(r,d)=>{r.parts=Math.min(20,r.parts+d);if(r.parts<1)mix.splice(mix.indexOf(r),1);drawMix()};
   $('mparts').replaceChildren(...mix.map(r=>el('div',{className:'mixrow'},fx(el('span',{className:'sw',sw:r.color}),r),el('span',{},r.name,el('small',{},r.brand+(mix.length>1?' · '+Math.round(r.parts/total*100)+'%':''))),
     el('button',{type:'button','aria-label':'Menos '+r.name,onclick:()=>step(r,-1)},'−'),el('b',{},String(r.parts)),el('button',{type:'button','aria-label':'Mais '+r.name,onclick:()=>step(r,1)},'+'))));
+  $('msave').hidden=mix.length<2;$('mdel').hidden=!mixDoc;$('mdel').textContent='Excluir mistura';
   drawSug();drawPick();
 }
-function openMixer(items){if(!ready)return;if(items)mix=items.map(r=>({...r,parts:r.parts||1}));$('mfind').value='';drawMix();if(!$('mixer').open)$('mixer').showModal()}
-function saveMix(){
-  const items=mix.map(r=>({...r})),text=items.map(r=>partsText(r.parts)+' de '+r.name).join(' + ');
-  $('mixer').close();openRecipe(null,{notes:text,items});
+function openMixer(doc){
+  if(!ready)return;mixDoc=doc||null;mix=doc?doc.items.map(r=>({...r,parts:r.parts||1})):[];
+  $('mtitle').textContent=doc?'Mistura':'Nova mistura';$('mname').value=doc?doc.name:'';$('mnotes').value=doc?doc.notes||'':'';$('mmsg').textContent='';$('mfind').value='';
+  drawMix();if(!$('mixer').open)$('mixer').showModal();$('mixer').scrollTop=0;
 }
+async function saveMix(){
+  const items=mix.map(r=>({...r})),name=$('mname').value.trim()||mixText(items).slice(0,80);
+  if(await save(mixDoc?mixDoc.id:uid('s'),{kind:'set',mix:true,name,notes:$('mnotes').value.trim(),items})){$('mixer').close();colorSub='mix';go('colors')}
+  else $('mmsg').textContent='Não foi possível salvar. Tente de novo.';
+}
+$('msavebtn').onclick=saveMix;
+$('mdel').onclick=async e=>{if(e.target.textContent!=='Toque de novo para excluir'){e.target.textContent='Toque de novo para excluir';return}if(await save(mixDoc.id,null)){$('mixer').close();render()}};
 $('mclose').onclick=()=>$('mixer').close();$('mfind').oninput=drawPick;
 
 /* paint detail */
@@ -559,7 +590,7 @@ function drawDetail(){
 }
 $('detail').addEventListener('close',()=>openId=null);
 
-/* recipes */
+/* projects */
 function openRecipe(s,draft){
   const d=$('detail'),id=s?s.id:uid('s'),items=s?[...s.items]:draft?draft.items:[];openId=null;d.dataset.mode='recipe';
   const name=el('input',{id:'r_name',value:s?s.name:'',maxLength:80}),notes=el('textarea',{id:'r_notes',rows:2,value:s?s.notes||'':draft?draft.notes:'',maxLength:500});
@@ -576,8 +607,8 @@ function openRecipe(s,draft){
   };
   find.oninput=draw;
   draw();
-  d.replaceChildren(el('h2',{},s?'Editar receita':'Nova receita'),el('label',{},'Peça ou efeito',name),el('label',{},'Passos e observações',notes),el('h3',{},'Nesta receita'),chosen,msg,
-    el('div',{className:'row'},el('button',{className:'pri',onclick:async()=>{if(!name.value.trim())return msg.textContent='Dê um nome à receita.';if(!items.length)return msg.textContent='Adicione pelo menos uma tinta, abaixo.';if(await save(id,{kind:'set',name:name.value.trim(),notes:notes.value.trim(),items}))d.close();else msg.textContent='Não foi possível salvar. Tente de novo.'}},'Salvar receita'),el('button',{onclick:()=>d.close()},'Cancelar'),s?el('button',{onclick:e=>{if(e.target.textContent==='Excluir'){e.target.textContent='Toque de novo para excluir';return}d.close();save(id,null)}},'Excluir'):null),
+  d.replaceChildren(el('h2',{},s?'Editar projeto':'Novo projeto'),el('label',{},'Peça ou efeito',name),el('label',{},'Passos e observações',notes),el('h3',{},'Cores do projeto'),chosen,msg,
+    el('div',{className:'row'},el('button',{className:'pri',onclick:async()=>{if(!name.value.trim())return msg.textContent='Dê um nome ao projeto.';if(!items.length)return msg.textContent='Adicione pelo menos uma tinta, abaixo.';if(await save(id,{kind:'set',mix:false,name:name.value.trim(),notes:notes.value.trim(),items}))d.close();else msg.textContent='Não foi possível salvar. Tente de novo.'}},'Salvar projeto'),el('button',{onclick:()=>d.close()},'Cancelar'),s?el('button',{onclick:e=>{if(e.target.textContent==='Excluir'){e.target.textContent='Toque de novo para excluir';return}d.close();save(id,null)}},'Excluir'):null),
     el('h3',{},'Adicionar tintas'),el('p',{className:'sub'},'Sua estante aparece abaixo. Digite para buscar qualquer tinta da lista.'),find,el('div',{style:'height:8px'}),pick);
   if(!d.open)d.showModal();
 }
@@ -772,7 +803,7 @@ function drawTools(){
 }
 function openTools(color,forId){
   if(!ready)return;sampleId=forId||null;
-  for(const id of ['detail','mixer'])if($(id).open)$(id).close();
+  colorSub='find';for(const id of ['detail','mixer'])if($(id).open)$(id).close();
   if(color)$('tcolor').value=color;
   $('tcanvas').hidden=true;go('colors');
 }
