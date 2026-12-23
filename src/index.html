@@ -335,7 +335,7 @@ function finish(r){
   return/brilhante|brilliant|gloss|shiny|vitral/i.test(range)||/\bgloss\b/i.test(all)?'gloss':'';
 }
 function fx(n,r){const f=r&&r.color&&finish(r);if(f){n.classList.add('fx-'+f);n.style.setProperty('--c',r.color);n.title=n.title||'Acabamento: '+FIN[f]}return n}
-function jar(p){const n=p.qty<=0?'0%':lowN(p)>=p.qty?'24%':'86%',code=p.sku&&String(p.sku).length<7?p.sku:'';return fx(el('span',{className:p.color?'jar':'jar none',style:(p.color?'--c:'+p.color+';':'')+'--lvl:'+n},code?el('b',{},code):null),p)}
+function jar(p){const n=p.qty<=0?'0%':Math.round(86-62*lowN(p)/p.qty)+'%',code=p.sku&&String(p.sku).length<7?p.sku:'';return fx(el('span',{className:p.color?'jar':'jar none',style:(p.color?'--c:'+p.color+';':'')+'--lvl:'+n},code?el('b',{},code):null),p)}
 const pkey=p=>JSON.stringify([p.brand,p.name,p.range||'']);
 const oneEach=list=>[...new Map(list.map(p=>[pkey(p),owned(p)||p])).values()];
 function pot(p){const all=paints.filter(x=>same(x,p)),total=all.reduce((t,x)=>t+Math.max(0,x.qty),0),some=all.some(low),few=all.reduce((t,x)=>t+lowN(x),0),j=jar({...p,qty:total,low:few});
