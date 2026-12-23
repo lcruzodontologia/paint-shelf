@@ -99,7 +99,7 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .ring{position:relative}.ring[class*=fx-]::after{content:"";position:absolute;inset:-13px;border-radius:50%;-webkit-mask:radial-gradient(closest-side,#0000 40%,#000 43%);mask:radial-gradient(closest-side,#0000 40%,#000 43%)}
 .jar[class*=fx-]::after{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--lvl,86%);border-radius:0 0 8px 8px;pointer-events:none}
 .jar.fx-neon{box-shadow:0 0 5px 1px var(--c),0 0 14px 3px var(--c)}.jar b{z-index:1}
-#f_finish{width:100%;min-height:46px;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--card)}#f_finish option{color:#000;background:#fff}
+#f_brandsel,#f_finish{width:100%;min-height:46px;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--card)}#f_brandsel option,#f_finish option{color:#000;background:#fff}
 label.size{display:grid;gap:4px;margin:10px 0;font-size:.85rem}
 label.size select{font:inherit;padding:10px;border-radius:10px;border:1px solid #8886;background:transparent;color:inherit;min-height:44px}
 label.size option{color:#000;background:#fff}
@@ -181,7 +181,7 @@ label.size option{color:#000;background:#fff}
     <p class="msg" id="emsg" role="status"></p>
     <label>Nome<input id="f_name" required maxlength="120"></label>
     <div class="two">
-      <label>Marca<input id="f_brand" maxlength="80"></label>
+      <label>Marca<select id="f_brandsel"></select><input id="f_brand" maxlength="80" placeholder="Nome da marca" aria-label="Nome da outra marca" hidden></label>
       <label>Linha ou tipo<input id="f_range" maxlength="80"></label>
       <label>Cor<input type="color" id="f_color" value="#2f3fbf"></label>
       <label>Quantidade<input type="number" id="f_qty" min="0" max="999" value="1" inputmode="numeric"></label>
@@ -613,10 +613,18 @@ function openRecipe(s,draft){
 }
 
 /* own paint / edit */
+const OTHER='__other';
+/* a real list, because the Android app's web view does not show input suggestions */
+function fillBrands(){
+  const cur=$('f_brand').value.trim(),brands=[...new Set([...db,...paints].map(r=>r.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),known=brands.find(b=>fold(b)===fold(cur));
+  $('f_brandsel').replaceChildren(new Option('Escolher a marca',''),new Option('Outra marca…',OTHER),...brands.map(b=>new Option(b,b)));
+  $('f_brandsel').value=known||(cur?OTHER:'');if(known)$('f_brand').value=known;$('f_brand').hidden=!cur||!!known;
+}
+$('f_brandsel').onchange=()=>{const v=$('f_brandsel').value,other=v===OTHER;$('f_brand').value=other?'':v;$('f_brand').hidden=!other;if(other)$('f_brand').focus()};
 function openEditor(p,code){
   if(!ready)return;editing=p;const v=p||{};
   $('etitle').textContent=p?'Editar tinta':'Sua própria tinta';
-  $('f_name').value=v.name||'';$('f_brand').value=v.brand||'';$('f_range').value=v.range||'';$('f_color').value=v.color||'#2f3fbf';$('f_qty').value=v.qty??1;$('f_sku').value=v.sku||'';$('f_finish').value=v.finish||'';$('f_size').value=v.size||'';$('sizelist').replaceChildren(...SIZES.map(v=>el('option',{value:v})));$('f_code').value=v.code||code||pendingCode;$('f_notes').value=v.notes||'';$('emsg').textContent='';
+  $('f_name').value=v.name||'';$('f_brand').value=v.brand||'';$('f_range').value=v.range||'';$('f_color').value=v.color||'#2f3fbf';$('f_qty').value=v.qty??1;$('f_sku').value=v.sku||'';$('f_finish').value=v.finish||'';fillBrands();$('f_size').value=v.size||'';$('sizelist').replaceChildren(...SIZES.map(v=>el('option',{value:v})));$('f_code').value=v.code||code||pendingCode;$('f_notes').value=v.notes||'';$('emsg').textContent='';
   $('editor').showModal();
 }
 $('form').onsubmit=async e=>{
@@ -630,7 +638,7 @@ $('f_sku').onchange=()=>{
   const c=fold($('f_sku').value.trim());if(editing||!c||$('f_name').value.trim())return;
   const brand=fold($('f_brand').value.trim()),hits=db.filter(r=>fold(r.sku||'')===c&&(!brand||fold(r.brand)===brand));
   if(!hits.length||new Set(hits.map(pkey)).size>1)return $('emsg').textContent=hits.length?'Esse código existe em mais de uma linha. Preencha o nome.':'';
-  const r=hits[0];$('f_name').value=r.name;$('f_brand').value=r.brand;$('f_range').value=r.range||'';if(r.color)$('f_color').value=r.color;$('emsg').textContent='Preenchido pelo catálogo.';
+  const r=hits[0];$('f_name').value=r.name;$('f_brand').value=r.brand;fillBrands();$('f_range').value=r.range||'';if(r.color)$('f_color').value=r.color;$('emsg').textContent='Preenchido pelo catálogo.';
 };
 $('cancel').onclick=()=>$('editor').close();
 
