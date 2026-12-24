@@ -220,7 +220,7 @@ const lowN=p=>Math.max(0,Math.min(p.qty,p.low===true?1:+p.low||0));
 const low=p=>p.qty<=0||lowN(p)>0;
 const same=(p,r)=>p.brand===r.brand&&p.name===r.name&&(p.range||'')===(r.range||'');
 const owned=r=>paints.find(p=>same(p,r)&&p.qty>0)||paints.find(p=>same(p,r));
-const SIZES=['15 ml','17 ml','18 ml','20 ml','25 ml','30 ml','37 ml','40 g','60 ml','100 ml','120 ml','250 ml','500 ml'];
+const SIZES=['15 ml','17 ml','18 ml','20 ml','25 ml','30 ml','37 ml','40 g','59 ml','60 ml','100 ml','120 ml','250 ml','500 ml'];
 const sized=(r,size)=>paints.find(p=>same(p,r)&&p.size===size)||paints.find(p=>same(p,r)&&!p.size);
 const bySize=(a,b)=>(parseFloat(a)||0)-(parseFloat(b)||0);
 
