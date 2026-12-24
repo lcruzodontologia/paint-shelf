@@ -1,9 +1,9 @@
 {
- "version": 31,
+ "version": 32,
  "minNative": 2,
  "files": {
-  "index.html": "c21f77e66d32f8abc0006f1cf5a07fd4d157b143c02f371fd59d81ebe21b9783",
-  "paints.json": "d6a44647a195c9d9f37b7fa236316ae458f5aa42ed88271ac0a7c10d7a24d422",
+  "index.html": "9b33691f9ce83be851b65ac16e8d6f5f9fe1c2872ba7c5570f1f6618fb14025e",
+  "paints.json": "303c52c9d194c1602a5c718c1b0a6c89f9dd311b99f505fd8b27aaafd6ef44b4",
   "spectral.js": "dbaa1a8b44d2c734b48b6d44777b1f182c9740e9220d2cbded02002c8e6d271a",
   "zxing.js": "d7cc8f69dd70bdcf3ac00c9ae572bf2acb9f4132ba379c72df842e4db918652d",
   "paint-data-license.txt": "7a32b9083db527fda55c4b3d1c13bd87dddf73c935928d126f7cd3dda9c96a3b"
