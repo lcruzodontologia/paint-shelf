@@ -333,7 +333,7 @@ const FIN={neon:'neon',metal:'metálica',matte:'fosca',gloss:'brilhante'};
 function finish(r){
   if(r.finish)return r.finish==='none'?'':r.finish;
   const range=r.range||'',all=range+' '+(r.name||'');
-  if(range==='IONIC Smart Colors')return'matte';
+  if(/^IONIC (Smart Colors$|Malediction(?!.*met))/.test(range))return'matte';
   if(/neon|fluo/i.test(all))return'neon';
   if(/met[aá]l|cromad|chrome|perol|pearl|glitter|cintilante|liquid gold/i.test(all))return'metal';
   if(/fosc|\b(matt?e?|flat)\b/i.test(all))return'matte';
@@ -683,13 +683,28 @@ const hasCode=(x,c)=>String(x.code||'').split(' ').includes(c);
 let busy=false;
 /* which catalog paint and which shelf pot a code points to */
 function match(code){
-  const r=db.find(x=>hasCode(x,code)),size=r&&r.sizes&&r.sizes[code]||'';
-  const mine=size?sized(r,size):paints.find(x=>hasCode(x,code))||(r&&owned(r));
-  return{r,size,mine};
+  const all=db.filter(x=>hasCode(x,code));
+  /* a box set can reuse a standard paint's code under another name: then only the person knows which one it is */
+  const have=all.filter(owned),r=all.length>1&&have.length===1?have[0]:all[0],size=r&&r.sizes&&r.sizes[code]||'';
+  const mine=all.length>1?(size?sized(r,size):owned(r)):size?sized(r,size):paints.find(x=>hasCode(x,code))||(r&&owned(r));
+  return{r,size,mine,all,unsure:all.length>1&&have.length!==1};
+}
+function openCode(r,code){
+  pendingCode='';const size=r.sizes&&r.sizes[code]||'',mine=size?sized(r,size):owned(r);
+  if(!mine)return openDetail({...r,size,code});
+  const rec={...mine,size:mine.size||size,code:mine.code||code};
+  if(rec.size!==mine.size||rec.code!==mine.code)save(mine.id,rec);
+  openDetail(rec);
+}
+function chooseCode(list,code){
+  const d=$('detail');if($('mixer').open)$('mixer').close();d.dataset.mode='choose';
+  d.replaceChildren(el('button',{className:'x',type:'button','aria-label':'Fechar',onclick:()=>d.close()},'×'),el('h2',{},'Qual é a sua?'),el('p',{className:'sub'},'Este código de barras está em '+list.length+' tintas. Confira o nome no rótulo.'),el('div',{className:'rows'},...list.map(r=>line(r,'',()=>openCode(r,code)))));
+  if(!d.open)d.showModal();
 }
 async function addScanned(code){
   if(busy)return;busy=true;
-  const{r,size,mine:m}=match(code);
+  const{r,size,mine:m,unsure}=match(code);
+  if(unsure){$('smsg').textContent='Código '+code+' serve para mais de uma tinta. Desligue a leitura rápida e leia de novo para escolher.';busy=false;return}
   if(!m&&!r){$('smsg').textContent='Código '+code+' ainda sem tinta. Desligue a leitura rápida e leia de novo para ligar.';busy=false;return}
   const rec=m?{...m,qty:m.qty+1,low:lowN(m),size:m.size||size,code:m.code||code}:{name:r.name,brand:r.brand,range:r.range,color:r.color,sku:r.sku||'',size,qty:1,code,notes:''};
   const id=m?m.id:uid('p');
@@ -701,7 +716,8 @@ function found(raw){
   const code=norm(raw);if(!code)return;
   if($('rapid').checked&&$('scanner').open)return addScanned(code);
   closeScanner();
-  const{r,size,mine}=match(code);
+  const{r,size,mine,all}=match(code);
+  if(all.length>1){pendingCode='';return chooseCode(all,code)}
   if(mine){pendingCode='';if(size&&!mine.size||!mine.code)save(mine.id,{...mine,size:mine.size||size,code:mine.code||code});return openDetail({...mine,size:mine.size||size,code:mine.code||code})}
   if(r){pendingCode='';return openDetail({...r,size,code})}
   pendingCode=code;go('find');
